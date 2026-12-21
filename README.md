@@ -14,7 +14,9 @@ It is an unofficial project, based on the source code Electronic Arts released u
 4. Press **Install Missing Tools** if anything in the list is red.
 5. Press **Build and Install**. The launcher builds the game, installs it and copies your files to the device.
 
-To play on the Mac itself, pick **This Mac** and press **Play**. That needs no tools.
+For the Mac itself, pick **This Mac** and press **Build and Install**. That needs no tools: it makes self-contained apps in Applications with your game files inside.
+
+**Saved games** can sync between iPhone, iPad and Mac through iCloud. This needs a paid Apple developer account. Create the container `iCloud.<your app ID>` at developer.apple.com under Identifiers and add it to both app IDs first. This has not been tested with real iCloud yet.
 
 | Target | What you need |
 |---|---|
@@ -41,9 +43,9 @@ Work in progress. A platform is listed as working only after it has been built f
 
 | Platform | Generals | Zero Hour |
 |---|---|---|
-| macOS (Apple silicon) | in progress | runs |
-| iPhone / iPad | in progress | runs on iPad mini 6 |
-| Android (arm64) | not built yet | not built yet |
+| macOS (Apple silicon) | starts | starts |
+| iPhone / iPad | starts on iPad mini 6 | runs on iPad mini 6 |
+| Android (arm64) | builds, not tested | builds, not tested |
 
 ## Changes in this tree
 
