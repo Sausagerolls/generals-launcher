@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Original Forward Base icon, rendered from assets/forwardbase/*.svg, one PNG per density. -->
+<!-- Original app icon, rendered from assets/icons/*.svg, one PNG per density. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@drawable/ic_launcher_background" />
     <foreground android:drawable="@mipmap/ic_launcher_foreground" />

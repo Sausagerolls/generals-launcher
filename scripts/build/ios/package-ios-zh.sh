@@ -1,5 +1,5 @@
 #!/bin/bash
-# Package the iOS build of Zero Hour into a signed .app and install it on a device.
+# Package the iOS build of Generals or Zero Hour into a signed .app and install it on a device.
 #
 # Flow:
 #   1. xcodegen + xcodebuild produce a provisioning-shell app with automatic signing
@@ -10,6 +10,8 @@
 #   4. Everything is re-signed inside-out with the Apple Development identity and the
 #      provisioning profile from step 1, preserving entitlements.
 #   5. Optional: install to the first connected device via devicectl.
+#
+# GX_GAME=generals|zerohour picks the game (default zerohour).
 #
 # Usage: ./scripts/build/ios/package-ios-zh.sh [--with-data] [--dev] [--install]
 #   (default)  no game data in the app; the player copies their own files into it
@@ -35,7 +37,13 @@ BUILD_DIR="${PROJECT_ROOT}/build/ios-vulkan"
 IOS_DIR="${PROJECT_ROOT}/ios"
 DERIVED="${IOS_DIR}/build"
 OUT_DIR="${PROJECT_ROOT}/build/ios-package"
-APP_NAME="GeneralsXZH"
+APP_NAME="GeneralsXZH"      # Xcode project, bundle and executable name for both games
+case "${GX_GAME:-zerohour}" in
+    generals) ICON_SET="Generals"; DISPLAY_NAME="Generals"; ENGINE="Generals/GeneralsX.app/GeneralsX"; CMAKE_TARGET="g_generals"
+              OUT_DIR="${OUT_DIR}-generals"; GX_GAME_DATA="${GX_GAME_DATA:-${HOME}/GeneralsX/Generals}" ;;
+    zerohour) ICON_SET="ZeroHour"; DISPLAY_NAME="Zero Hour"; ENGINE="GeneralsMD/GeneralsXZH.app/GeneralsXZH"; CMAKE_TARGET="z_generals" ;;
+    *) echo "ERROR: GX_GAME must be generals or zerohour"; exit 1 ;;
+esac
 IDENTITY="${GX_SIGN_IDENTITY:-Apple Development}"
 
 # Signing/bundle identity — override for your own Apple Developer account:
@@ -43,7 +51,7 @@ IDENTITY="${GX_SIGN_IDENTITY:-Apple Development}"
 TEAM_ID="${GX_TEAM_ID:?set GX_TEAM_ID to your Apple Developer team id}"
 BUNDLE_ID="${GX_BUNDLE_ID:?set GX_BUNDLE_ID to a bundle id you own}"
 
-GAME_BIN="${BUILD_DIR}/GeneralsMD/GeneralsXZH.app/GeneralsXZH"
+GAME_BIN="${BUILD_DIR}/${ENGINE}"
 DXVK_BUILD="${BUILD_DIR}/_deps/dxvk-build-macos"
 
 if [[ ! -f "${GAME_BIN}" ]]; then
@@ -51,17 +59,37 @@ if [[ ! -f "${GAME_BIN}" ]]; then
     exit 1
 fi
 
+# GX_ICLOUD_CONTAINER=iCloud.<id> turns on save syncing. Needs a paid Apple developer account.
+SIGNING_ARGS=()
+if [[ -n "${GX_ICLOUD_CONTAINER:-}" ]]; then
+    mkdir -p "${DERIVED}"
+    CLOUD_ENTITLEMENTS="${DERIVED}/cloud.entitlements"
+    cat > "${CLOUD_ENTITLEMENTS}" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+    <key>com.apple.developer.icloud-container-identifiers</key><array><string>${GX_ICLOUD_CONTAINER}</string></array>
+    <key>com.apple.developer.ubiquity-container-identifiers</key><array><string>${GX_ICLOUD_CONTAINER}</string></array>
+    <key>com.apple.developer.icloud-services</key><array><string>CloudDocuments</string></array>
+</dict></plist>
+PLIST
+    SIGNING_ARGS+=("CODE_SIGN_ENTITLEMENTS=${CLOUD_ENTITLEMENTS}")
+fi
+
 echo "==> Generating Xcode project (xcodegen)"
 (cd "${IOS_DIR}" && xcodegen generate --quiet)
 
 echo "==> Building provisioning shell app"
+rm -rf "${DERIVED}/Build/Products/Release-iphoneos/${APP_NAME}.app"
 xcodebuild -project "${IOS_DIR}/${APP_NAME}.xcodeproj" \
     -scheme "${APP_NAME}" -configuration Release \
     -destination 'generic/platform=iOS' \
     -derivedDataPath "${DERIVED}" \
     DEVELOPMENT_TEAM="${TEAM_ID}" \
     PRODUCT_BUNDLE_IDENTIFIER="${BUNDLE_ID}" \
-    -allowProvisioningUpdates build | tail -3
+    ASSETCATALOG_COMPILER_APPICON_NAME="${ICON_SET}" GX_DISPLAY_NAME="${DISPLAY_NAME}" \
+    ${SIGNING_ARGS[@]+"${SIGNING_ARGS[@]}"} \
+    -allowProvisioningUpdates build | grep -E "error:|BUILD" || true
 
 SHELL_APP="${DERIVED}/Build/Products/Release-iphoneos/${APP_NAME}.app"
 if [[ ! -d "${SHELL_APP}" ]]; then
@@ -96,7 +124,7 @@ for lib in \
                 echo "    (skip, optional: $(basename "${lib}"))" ;;
             *)
                 echo "ERROR: required dylib not built: ${lib}"
-                echo "  Build first: cmake --preset ios-vulkan && cmake --build build/ios-vulkan --target z_generals"
+                echo "  Build first: cmake --preset ios-vulkan && cmake --build build/ios-vulkan --target ${CMAKE_TARGET}"
                 exit 1 ;;
         esac
     fi
@@ -170,12 +198,24 @@ fi
 # Loose icon PNGs alongside the compiled asset catalog: SpringBoard on some
 # iOS versions won't read Assets.car icons from developer-signed sideloads
 # until a reboot, but it always honors CFBundleIconFiles PNGs in the bundle root.
-ICON_SRC="${IOS_DIR}/Stub/Assets.xcassets/AppIcon.appiconset/icon.png"
+ICON_SRC="${IOS_DIR}/Stub/Assets.xcassets/${ICON_SET}.appiconset/icon.png"
 if [[ -f "${ICON_SRC}" ]]; then
-    sips -z 120 120 "${ICON_SRC}" --out "${APP}/AppIcon60x60@2x.png"  >/dev/null
-    sips -z 152 152 "${ICON_SRC}" --out "${APP}/AppIcon76x76@2x.png"  >/dev/null
-    sips -z 167 167 "${ICON_SRC}" --out "${APP}/AppIcon83.5x83.5@2x.png" >/dev/null
+    sips -z 120 120 "${ICON_SRC}" --out "${APP}/${ICON_SET}60x60@2x.png"  >/dev/null
+    sips -z 152 152 "${ICON_SRC}" --out "${APP}/${ICON_SET}76x76@2x.png"  >/dev/null
+    sips -z 167 167 "${ICON_SRC}" --out "${APP}/${ICON_SET}83.5x83.5@2x.png" >/dev/null
     echo "    icon PNG fallbacks added"
+fi
+
+if [[ -n "${GX_ICLOUD_CONTAINER:-}" ]]; then
+    PLIST="${APP}/Info.plist"
+    /usr/libexec/PlistBuddy \
+        -c "Add :GXCloudContainer string ${GX_ICLOUD_CONTAINER}" \
+        -c "Add :NSUbiquitousContainers dict" \
+        -c "Add :NSUbiquitousContainers:${GX_ICLOUD_CONTAINER} dict" \
+        -c "Add :NSUbiquitousContainers:${GX_ICLOUD_CONTAINER}:NSUbiquitousContainerIsDocumentScopePublic bool true" \
+        -c "Add :NSUbiquitousContainers:${GX_ICLOUD_CONTAINER}:NSUbiquitousContainerName string Generals Saves" \
+        -c "Add :NSUbiquitousContainers:${GX_ICLOUD_CONTAINER}:NSUbiquitousContainerSupportedFolderLevels string Any" \
+        "${PLIST}"
 fi
 
 # Point the executable's rpath at the embedded frameworks

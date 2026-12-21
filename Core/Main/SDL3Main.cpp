@@ -91,9 +91,30 @@
 #if RTS_ZEROHOUR
 #define GX_GAME_TITLE "Command & Conquer Generals: Zero Hour"
 #define GX_USERDATA_LEAF "Command and Conquer Generals Zero Hour Data"
+#define GX_SETTINGS_LEAF "GeneralsZH"
+#define GX_CLOUD_FOLDER "Zero Hour Saves"
+#define GX_MAIN_ARCHIVE "INIZH.big"
+#define GX_DATA_HELP "Copy the contents of your own Zero Hour folder into this app's folder, " \
+	"then open the app again.\n\n" \
+	"Files app: On My iPhone or iPad > this app.\n" \
+	"Mac: Finder > your device > Files.\n\n" \
+	"INIZH.big must be at the top level. The original Generals files go in a " \
+	"folder named ZH_Generals."
 #else
 #define GX_GAME_TITLE "Command & Conquer Generals"
 #define GX_USERDATA_LEAF "Command and Conquer Generals Data"
+#define GX_SETTINGS_LEAF "Generals"
+#define GX_CLOUD_FOLDER "Generals Saves"
+#define GX_MAIN_ARCHIVE "INI.big"
+#define GX_DATA_HELP "Copy the contents of your own Command & Conquer Generals folder into this " \
+	"app's folder, then open the app again.\n\n" \
+	"Files app: On My iPhone or iPad > this app.\n" \
+	"Mac: Finder > your device > Files.\n\n" \
+	"INI.big must be at the top level."
+#endif
+
+#if defined(__APPLE__)
+#include "CloudSaves.h"
 #endif
 
 // DXVK WSI
@@ -615,7 +636,7 @@ int main(int argc, char* argv[])
 
 				char userDataDir[1024];
 				snprintf(userDataDir, sizeof(userDataDir),
-				         "%s/Library/Application Support/GeneralsX/GeneralsZH", home);
+				         "%s/Library/Application Support/GeneralsX/" GX_SETTINGS_LEAF, home);
 				const std::filesystem::path options = std::filesystem::path(userDataDir) / "Options.ini";
 				if (!std::filesystem::exists(options, fsError) && access("DefaultOptions.ini", R_OK) == 0) {
 					std::filesystem::create_directories(userDataDir, fsError);
@@ -627,20 +648,15 @@ int main(int argc, char* argv[])
 			bool haveArchives = false;
 			std::error_code scanError;
 			for (const auto &entry : std::filesystem::directory_iterator(docs, scanError)) {
-				if (strcasecmp(entry.path().filename().c_str(), "INIZH.big") == 0) {
+				if (strcasecmp(entry.path().filename().c_str(), GX_MAIN_ARCHIVE) == 0) {
 					haveArchives = true;
 					break;
 				}
 			}
 			if (!haveArchives) {
-				fprintf(stderr, "ERROR: INIZH.big not found in %s\n", docs);
+				fprintf(stderr, "ERROR: " GX_MAIN_ARCHIVE " not found in %s\n", docs);
 				SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "Game files needed",
-					"Copy the contents of your own Zero Hour folder into this app's folder, "
-					"then open the app again.\n\n"
-					"Files app: On My iPhone or iPad > this app.\n"
-					"Mac: Finder > your device > Files.\n\n"
-					"INIZH.big must be at the top level. The original Generals files go in a "
-					"folder named ZH_Generals.", nullptr);
+					GX_DATA_HELP, nullptr);
 				return 1;
 			}
 		}
@@ -659,7 +675,7 @@ int main(int argc, char* argv[])
 				// 2003 auto-detect, which drops unknown GPUs to Low).
 				char userDataDir[1024], optionsPath[1024];
 				snprintf(userDataDir, sizeof(userDataDir),
-				         "%s/Library/Application Support/GeneralsX/GeneralsZH", home);
+				         "%s/Library/Application Support/GeneralsX/" GX_SETTINGS_LEAF, home);
 				snprintf(optionsPath, sizeof(optionsPath), "%s/Options.ini", userDataDir);
 				if (access(optionsPath, F_OK) != 0 && access("DefaultOptions.ini", R_OK) == 0) {
 					std::error_code fsError;
@@ -1495,7 +1511,13 @@ int main(int argc, char* argv[])
 		}
 
 		// Call cross-platform game entry point
+#if defined(__APPLE__)
+		CloudSaves_Start(GX_SETTINGS_LEAF, GX_CLOUD_FOLDER);
+#endif
 		exitcode = GameMain();
+#if defined(__APPLE__)
+		CloudSaves_SyncNow();
+#endif
 
 		fprintf(stderr, "INFO: GameMain() returned with code %d\n", exitcode);
 

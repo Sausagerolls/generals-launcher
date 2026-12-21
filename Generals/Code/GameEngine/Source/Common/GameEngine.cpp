@@ -1718,5 +1718,8 @@ void updateTGAtoDDS()
 
 	fp->close();
 
+	// Runs a Windows tool; iOS has no system() at all.
+#ifdef _WIN32
 	system(CONVERT_EXEC1);
+#endif
 }

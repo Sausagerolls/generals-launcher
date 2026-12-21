@@ -1,0 +1,197 @@
+#include "CloudSaves.h"
+
+#include <chrono>
+#include <cstdio>
+#include <fstream>
+#include <set>
+#include <strings.h>
+#include <vector>
+
+namespace fs = std::filesystem;
+
+static bool isSave(const std::string &name)
+{
+	return name.size() > 4 && name[0] != '.' && strcasecmp(name.c_str() + name.size() - 4, ".sav") == 0;
+}
+
+// Written beside the target and renamed, so neither the game nor iCloud sees half a file.
+static bool copyWhole(const fs::path &from, const fs::path &to)
+{
+	std::error_code error;
+	const fs::path temp = to.parent_path() / ("." + to.filename().string() + ".part");
+	fs::copy_file(from, temp, fs::copy_options::overwrite_existing, error);
+	if (!error)
+		fs::rename(temp, to, error);
+	if (error) {
+		fprintf(stderr, "WARNING: cloud saves: could not write %s: %s\n", to.c_str(), error.message().c_str());
+		std::error_code ignored;
+		fs::remove(temp, ignored);
+		return false;
+	}
+	return true;
+}
+
+CloudSaveSync::CloudSaveSync(fs::path local, fs::path cloud, fs::path state)
+	: m_local(std::move(local)), m_cloud(std::move(cloud)), m_state(std::move(state))
+{
+	readState();
+}
+
+std::string CloudSaveSync::hashOf(const fs::path &file)
+{
+	std::error_code error;
+	const auto time = fs::last_write_time(file, error);
+	const auto size = error ? 0 : fs::file_size(file, error);
+	if (error || size == 0)
+		return "";
+	auto &cached = m_cache[file.string()];
+	if (!cached.hash.empty() && cached.time == time && cached.size == size)
+		return cached.hash;
+
+	std::ifstream in(file, std::ios::binary);
+	std::uint64_t hash = 14695981039346656037ull; // FNV-1a
+	std::uintmax_t total = 0;
+	std::vector<char> buffer(1 << 16);
+	while (in.read(buffer.data(), (std::streamsize)buffer.size()) || in.gcount() > 0) {
+		for (std::streamsize i = 0; i < in.gcount(); ++i)
+			hash = (hash ^ (unsigned char)buffer[i]) * 1099511628211ull;
+		total += (std::uintmax_t)in.gcount();
+	}
+	if (total != size)
+		return "";
+	char text[48];
+	snprintf(text, sizeof(text), "%016llx-%llu", (unsigned long long)hash, (unsigned long long)size);
+	cached = {time, size, text};
+	return text;
+}
+
+CloudSaveSync::Listing CloudSaveSync::list(const fs::path &dir, bool isCloud, bool final)
+{
+	Listing result;
+	std::error_code error;
+	for (const auto &entry : fs::directory_iterator(dir, error)) {
+		std::string name = entry.path().filename().string();
+		// Older iOS versions show a file that is not downloaded as ".name.icloud".
+		if (isCloud && name.size() > 8 && name[0] == '.' && name.compare(name.size() - 7, 7, ".icloud") == 0) {
+			name = name.substr(1, name.size() - 8);
+			if (isSave(name)) {
+				if (isReady) isReady(dir / name);
+				result[name] = "";
+			}
+			continue;
+		}
+		if (!isSave(name))
+			continue;
+		if (isCloud && isReady && !isReady(entry.path())) {
+			result[name] = "";
+			continue;
+		}
+		std::error_code timeError;
+		const auto age = fs::file_time_type::clock::now() - fs::last_write_time(entry.path(), timeError);
+		const bool settling = !isCloud && !final && age < std::chrono::seconds(3);
+		result[name] = settling ? "" : hashOf(entry.path());
+	}
+	return result;
+}
+
+std::string CloudSaveSync::freeName(const Listing &a, const Listing &b) const
+{
+	for (int i = 0; i < 100000000; ++i) {
+		char name[32];
+		snprintf(name, sizeof(name), "%08d.sav", i);
+		if (!a.count(name) && !b.count(name) && !m_base.count(name))
+			return name;
+	}
+	return "";
+}
+
+int CloudSaveSync::sync(bool final)
+{
+	std::error_code error;
+	fs::create_directories(m_cloud / "Deleted", error);
+	if (error) {
+		fprintf(stderr, "WARNING: cloud saves: %s\n", error.message().c_str());
+		return 0;
+	}
+	// No Save folder at all means a fresh or reset install, not that every save was deleted.
+	if (!fs::is_directory(m_local, error)) {
+		m_base.clear();
+		fs::create_directories(m_local, error);
+	}
+
+	Listing local = list(m_local, false, final), cloud = list(m_cloud, true, final);
+	std::set<std::string> names;
+	for (const auto &item : local) names.insert(item.first);
+	for (const auto &item : cloud) names.insert(item.first);
+	for (const auto &item : m_base) names.insert(item.first);
+
+	auto deletedMark = [&](const std::string &name, const std::string &hash) {
+		return m_cloud / "Deleted" / (name + "." + hash);
+	};
+	int changes = 0;
+	for (const std::string &name : names) {
+		const bool hasLocal = local.count(name) != 0, hasCloud = cloud.count(name) != 0;
+		const std::string here = hasLocal ? local[name] : "", there = hasCloud ? cloud[name] : "";
+		if ((hasLocal && here.empty()) || (hasCloud && there.empty()))
+			continue; // still being written or downloaded
+		const std::string base = m_base.count(name) ? m_base[name] : "";
+
+		if (!hasLocal && !hasCloud) {
+			m_base.erase(name);
+		} else if (here == there) {
+			m_base[name] = here;
+		} else if (hasLocal && !hasCloud) {
+			const fs::path mark = deletedMark(name, here);
+			const fs::path waiting = mark.parent_path() / ("." + mark.filename().string() + ".icloud");
+			if (base == here && (fs::exists(mark, error) || fs::exists(waiting, error))) {
+				if (fs::remove(m_local / name, error)) { m_base.erase(name); ++changes; }
+			} else if (copyWhole(m_local / name, m_cloud / name)) {
+				m_base[name] = here; ++changes;
+			}
+		} else if (hasCloud && !hasLocal) {
+			if (base == there) { // the player deleted it here
+				std::ofstream mark(deletedMark(name, there));
+				mark << "deleted\n";
+				mark.close();
+				if (mark && fs::remove(m_cloud / name, error)) { m_base.erase(name); ++changes; }
+			} else if (copyWhole(m_cloud / name, m_local / name)) {
+				m_base[name] = there; ++changes;
+			}
+		} else if (base == here) {
+			if (copyWhole(m_cloud / name, m_local / name)) { m_base[name] = there; ++changes; }
+		} else if (base == there) {
+			if (copyWhole(m_local / name, m_cloud / name)) { m_base[name] = here; ++changes; }
+		} else {
+			// Two different saves with one name: this device's save moves to a free number.
+			const std::string moved = freeName(local, cloud);
+			if (moved.empty() || !copyWhole(m_local / name, m_local / moved))
+				continue;
+			local[moved] = here;
+			++changes;
+			if (copyWhole(m_local / moved, m_cloud / moved)) m_base[moved] = here;
+			if (copyWhole(m_cloud / name, m_local / name)) m_base[name] = there;
+		}
+	}
+	writeState();
+	return changes;
+}
+
+void CloudSaveSync::readState()
+{
+	std::ifstream in(m_state);
+	std::string hash, name;
+	while (in >> hash && std::getline(in >> std::ws, name))
+		m_base[name] = hash;
+}
+
+void CloudSaveSync::writeState() const
+{
+	const fs::path temp = m_state.string() + ".part";
+	std::ofstream out(temp);
+	for (const auto &item : m_base)
+		out << item.second << ' ' << item.first << '\n';
+	out.close();
+	std::error_code error;
+	if (out)
+		fs::rename(temp, m_state, error);
+}

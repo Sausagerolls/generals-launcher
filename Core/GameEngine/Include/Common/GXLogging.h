@@ -40,7 +40,7 @@ inline bool GXLoggingDisabled()
 	{
 		char path[256];
 		const int userId = (int)(getuid() / 100000);
-		snprintf(path, sizeof(path), "/data/user/%d/io.github.sausagerolls.forwardbase/files/logging_off", userId);
+		snprintf(path, sizeof(path), "/data/user/%d/io.github.sausagerolls.generals/files/logging_off", userId);
 		state = (access(path, F_OK) == 0) ? 1 : 0;
 	}
 	return state == 1;

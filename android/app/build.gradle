@@ -27,7 +27,7 @@ android {
     }
 
     defaultConfig {
-        applicationId 'io.github.sausagerolls.forwardbase'
+        applicationId 'io.github.sausagerolls.generals'
         // API 28 (Android 9): floor that still covers the Redmi Note 8 Pro
         // line while giving bionic glob(3) and stable Vulkan loader behavior.
         // The real graphics gate is the GPU driver, not the OS version — see

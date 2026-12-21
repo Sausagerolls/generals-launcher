@@ -198,6 +198,10 @@ static inline bool mobileShouldPauseRendering()
 // Logging every window-lifecycle-ish event this watcher already sees (plus a
 // few more that share the "Surface visibility changed" shape) so the next
 // device log can be matched against the freeze by timestamp.
+#if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
+void CloudSaves_SyncNow(); // Core/Main/CloudSaves.h
+#endif
+
 static void logMobileLifecycleEvent(const char *name)
 {
 	fprintf(stderr, "[GX-LIFECYCLE] %s at t=%ums\n", name, SDL_GetTicks());
@@ -212,6 +216,9 @@ static bool SDLCALL mobileLifecycleWatcher(void *userdata, SDL_Event *event)
 			break;
 		case SDL_EVENT_DID_ENTER_BACKGROUND:
 			logMobileLifecycleEvent("DID_ENTER_BACKGROUND");
+#if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
+			CloudSaves_SyncNow();
+#endif
 			s_appBackgrounded.store(true);
 			break;
 		case SDL_EVENT_DID_ENTER_FOREGROUND:
@@ -2876,10 +2883,12 @@ void SDL3GameEngine::pollSDL3Events(void)
 	while (SDL_PollEvent(&event)) {
 		switch (event.type) {
 			case SDL_EVENT_QUIT:
+				fprintf(stderr, "INFO: quitting: asked by the system or the Quit menu\n");
 				m_quitting = true;
 				break;
 
 			case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
+				fprintf(stderr, "INFO: quitting: the window was closed\n");
 				m_quitting = true;
 				break;
 

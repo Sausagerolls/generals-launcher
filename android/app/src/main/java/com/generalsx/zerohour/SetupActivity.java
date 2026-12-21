@@ -3356,9 +3356,9 @@ public class SetupActivity extends Activity {
     // file in the repository, a translator's pull request reaches players as soon as it is
     // merged.
     private static final String LANGUAGE_PACK_INDEX =
-        "https://api.github.com/repos/Sausagerolls/forward-base/contents/languages?ref=main";
+        "https://api.github.com/repos/Sausagerolls/generals-launcher/contents/languages?ref=main";
     private static final String LANGUAGE_PACK_BASE =
-        "https://raw.githubusercontent.com/Sausagerolls/forward-base/main/languages/";
+        "https://raw.githubusercontent.com/Sausagerolls/generals-launcher/main/languages/";
     // GeneralsX @bugfix Android port 19/10/2026 The list of languages is a plain file served like the
     // packs themselves. api.github.com allows 60 requests an hour per address without signing in, and
     // a mobile operator puts a great many phones behind one address, so the directory listing above

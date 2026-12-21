@@ -44,7 +44,7 @@ inline int GXMouseCursorPercent()
 		percent = 100;
 		char path[256];
 		const int userId = (int)(getuid() / 100000);
-		snprintf(path, sizeof(path), "/data/user/%d/io.github.sausagerolls.forwardbase/files/mouse_mode", userId);
+		snprintf(path, sizeof(path), "/data/user/%d/io.github.sausagerolls.generals/files/mouse_mode", userId);
 		FILE *fp = fopen(path, "r");
 		if (fp != nullptr)
 		{
@@ -68,7 +68,7 @@ inline bool GXMouseModeEnabled()
 	{
 		char path[256];
 		const int userId = (int)(getuid() / 100000);
-		snprintf(path, sizeof(path), "/data/user/%d/io.github.sausagerolls.forwardbase/files/mouse_mode", userId);
+		snprintf(path, sizeof(path), "/data/user/%d/io.github.sausagerolls.generals/files/mouse_mode", userId);
 		state = (access(path, F_OK) == 0) ? 1 : 0;
 	}
 	return state == 1;

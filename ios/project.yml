@@ -21,16 +21,17 @@ targets:
       - path: Stub
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.forwardbase
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.generalszh
         CODE_SIGN_STYLE: Automatic
         TARGETED_DEVICE_FAMILY: "1,2"
         INFOPLIST_KEY_UIRequiresFullScreen: YES
         ENABLE_BITCODE: NO
-        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_APPICON_NAME: ZeroHour
+        GX_DISPLAY_NAME: Zero Hour
     info:
       path: Stub/Info.plist
       properties:
-        CFBundleDisplayName: Forward Base
+        CFBundleDisplayName: $(GX_DISPLAY_NAME)
         CFBundleShortVersionString: "1.04"
         CFBundleVersion: "10"
         UIFileSharingEnabled: true

@@ -60,7 +60,7 @@ namespace GXControlScheme
 			static const char *const kNames[OPTION_COUNT] = { "attack_move", "army_buttons", "camera_high" };
 			char path[256];
 			const int userId = (int)(getuid() / 100000);
-			snprintf(path, sizeof(path), "/data/user/%d/io.github.sausagerolls.forwardbase/files/control_scheme", userId);
+			snprintf(path, sizeof(path), "/data/user/%d/io.github.sausagerolls.generals/files/control_scheme", userId);
 			FILE *fp = fopen(path, "r");
 			if (fp != nullptr)
 			{

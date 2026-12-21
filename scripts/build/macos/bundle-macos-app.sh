@@ -1,6 +1,6 @@
 #!/bin/bash
-# GeneralsX @build BenderAI 02/03/2026 Bundle macOS GeneralsXZH binary + dylibs into a zip archive
-# Packages a self-contained .app for local distribution testing.
+# Bundle the launcher, both games and every library they need into one Mac app.
+# Based on the GeneralsX macOS bundling script.
 
 set -e
 
@@ -17,9 +17,10 @@ DXVK_D3D8_LIB_INSTALL="${BUILD_DIR}/libdxvk_d3d8.0.dylib"
 DXVK_D3D9_LIB_INSTALL="${BUILD_DIR}/libdxvk_d3d9.0.dylib"
 DXVK_D3D8_LIB_MESON="${BUILD_DIR}/_deps/dxvk-build-macos/src/d3d8/libdxvk_d3d8.0.dylib"
 DXVK_D3D9_LIB_MESON="${BUILD_DIR}/_deps/dxvk-build-macos/src/d3d9/libdxvk_d3d9.0.dylib"
-BINARY_SRC="${BUILD_DIR}/GeneralsMD/GeneralsXZH"
+ZEROHOUR_BIN="${BUILD_DIR}/GeneralsMD/GeneralsXZH"
+GENERALS_BIN="${BUILD_DIR}/Generals/GeneralsX"
 DXVK_CONF_SRC="${PROJECT_ROOT}/resources/dxvk/dxvk.conf"
-OUTPUT_ZIP="${PROJECT_ROOT}/GeneralsXZH-macos-arm64.zip"
+OUT_DIR="${PROJECT_ROOT}/build/macos-package"
 
 DXVK_D3D8_LIB="${DXVK_D3D8_LIB_INSTALL}"
 DXVK_D3D9_LIB="${DXVK_D3D9_LIB_INSTALL}"
@@ -186,73 +187,85 @@ else
     done
 fi
 
-# GeneralsX @feature Copilot 19/03/2026 Produce a macOS .app bundle with internal runtime env defaults.
-APP_NAME="GeneralsXZH"
+APP_NAME="Generals Launcher"
 APP_DIR_NAME="${APP_NAME}.app"
 INCLUDE_EXTERNAL_DYLIBS="${GX_BUNDLE_INCLUDE_EXTERNAL_DYLIBS:-1}"
+VERSION="${GX_VERSION:-0.2.0}"
 
 echo "Bundling ${APP_NAME} (macOS ARM64)"
+for binary in "${ZEROHOUR_BIN}" "${GENERALS_BIN}"; do
+    if [[ ! -s "${binary}" ]]; then
+        echo "ERROR: ${binary} is missing. Build both games first: scripts/launcher/gx.sh build mac"
+        exit 1
+    fi
+done
 
-# Validate binary
-if [[ ! -f "${BINARY_SRC}" ]]; then
-    echo "ERROR: Binary not found at ${BINARY_SRC}"
-    echo "Build first: ./scripts/build/macos/build-macos-zh.sh"
-    exit 1
-fi
-if [[ ! -s "${BINARY_SRC}" ]]; then
-    echo "ERROR: Binary at ${BINARY_SRC} is empty - build may have failed"
-    exit 1
-fi
+echo "  + launcher"
+swift build -c release --package-path "${PROJECT_ROOT}/launcher" --scratch-path "${PROJECT_ROOT}/build/launcher"
 
-# Prepare temp staging directory
 STAGE_DIR="$(mktemp -d)"
 trap 'rm -rf "${STAGE_DIR}"' EXIT
 APP_DIR="${STAGE_DIR}/${APP_DIR_NAME}"
 CONTENTS_DIR="${APP_DIR}/Contents"
 MACOS_DIR="${CONTENTS_DIR}/MacOS"
 RESOURCES_DIR="${CONTENTS_DIR}/Resources"
-BIN_DIR="${RESOURCES_DIR}/bin"
+HELPERS_DIR="${CONTENTS_DIR}/Helpers"
 LIB_DIR="${RESOURCES_DIR}/lib"
-mkdir -p "${MACOS_DIR}" "${BIN_DIR}" "${LIB_DIR}"
+mkdir -p "${MACOS_DIR}" "${HELPERS_DIR}" "${LIB_DIR}"
 
-# Info.plist
-cat > "${CONTENTS_DIR}/Info.plist" <<'PLIST'
+make_icns() { # png, output
+    local set="${STAGE_DIR}/icon.iconset" size
+    rm -rf "${set}"; mkdir -p "${set}"
+    for size in 16 32 128 256 512; do
+        sips -z "${size}" "${size}" "$1" --out "${set}/icon_${size}x${size}.png" >/dev/null
+        sips -z "$((size * 2))" "$((size * 2))" "$1" --out "${set}/icon_${size}x${size}@2x.png" >/dev/null
+    done
+    iconutil -c icns "${set}" -o "$2"
+}
+
+write_plist() { # contents dir, name, identifier, executable
+    cat > "$1/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>CFBundleName</key>
-    <string>GeneralsXZH</string>
-    <key>CFBundleDisplayName</key>
-    <string>Forward Base</string>
-    <key>CFBundleIdentifier</key>
-    <string>io.github.sausagerolls.forwardbase</string>
-    <key>CFBundleVersion</key>
-    <string>0.1.0</string>
-    <key>CFBundleShortVersionString</key>
-    <string>0.1.0</string>
-    <key>CFBundleExecutable</key>
-    <string>run.sh</string>
-    <key>CFBundleIconFile</key>
-    <string>generalsx-zh_icon.png</string>
-    <key>CFBundlePackageType</key>
-    <string>APPL</string>
-    <key>LSMinimumSystemVersion</key>
-    <string>15.0</string>
+    <key>CFBundleName</key><string>$2</string>
+    <key>CFBundleDisplayName</key><string>$2</string>
+    <key>CFBundleIdentifier</key><string>$3</string>
+    <key>CFBundleVersion</key><string>${VERSION}</string>
+    <key>CFBundleShortVersionString</key><string>${VERSION}</string>
+    <key>CFBundleExecutable</key><string>$4</string>
+    <key>CFBundleIconFile</key><string>AppIcon</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>LSMinimumSystemVersion</key><string>15.0</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSRemovableVolumesUsageDescription</key><string>To read your game files from this drive.</string>
+    <key>NSDesktopFolderUsageDescription</key><string>To read your game files from this folder.</string>
+    <key>NSDocumentsFolderUsageDescription</key><string>To read your game files from this folder.</string>
+    <key>NSDownloadsFolderUsageDescription</key><string>To read your game files from this folder.</string>
 </dict>
 </plist>
 PLIST
+}
 
-echo "  Staging files to ${APP_DIR}..."
+write_plist "${CONTENTS_DIR}" "${APP_NAME}" io.github.sausagerolls.generals GeneralsLauncher
+cp "${PROJECT_ROOT}/build/launcher/release/GeneralsLauncher" "${MACOS_DIR}/"
+make_icns "${PROJECT_ROOT}/assets/icons/launcher.png" "${RESOURCES_DIR}/AppIcon.icns"
+cp "${PROJECT_ROOT}/scripts/launcher/gx.sh" "${RESOURCES_DIR}/"
 
-# Binary
-echo "  + GeneralsXZH"
-cp "${BINARY_SRC}" "${BIN_DIR}/GeneralsXZH"
-chmod +x "${BIN_DIR}/GeneralsXZH"
-
-# Icon
-echo "  + Icon (generalsx-zh_icon.png)"
-cp "${PROJECT_ROOT}/assets/generalsx-zh_icon.png" "${RESOURCES_DIR}/"
+add_game() { # name, identifier, binary, icon
+    local contents="${HELPERS_DIR}/$1.app/Contents"
+    echo "  + $1"
+    mkdir -p "${contents}/MacOS" "${contents}/Resources"
+    write_plist "${contents}" "$1" "$2" play
+    cp "${PROJECT_ROOT}/scripts/launcher/play.sh" "${contents}/MacOS/play"
+    cp "$3" "${contents}/MacOS/"
+    chmod +x "${contents}/MacOS/$(basename "$3")"
+    make_icns "${PROJECT_ROOT}/assets/icons/$4.png" "${contents}/Resources/AppIcon.icns"
+}
+add_game "Generals" io.github.sausagerolls.generals.original "${GENERALS_BIN}" generals
+add_game "Zero Hour" io.github.sausagerolls.generals.zerohour "${ZEROHOUR_BIN}" zerohour
+GAME_BINARIES=("${HELPERS_DIR}/Generals.app/Contents/MacOS/GeneralsX" "${HELPERS_DIR}/Zero Hour.app/Contents/MacOS/GeneralsXZH")
 
 # SDL3
 echo "  + libSDL3"
@@ -295,7 +308,7 @@ fi
 if [[ "${INCLUDE_EXTERNAL_DYLIBS}" == "1" ]]; then
     echo "  + scanning for external dylibs (Homebrew/system extras)"
     collect_external_dylibs "${LIB_DIR}" \
-        "${BIN_DIR}/GeneralsXZH" \
+        "${GAME_BINARIES[@]}" \
         "${LIB_DIR}/libSDL3.0.dylib" \
         "${LIB_DIR}/libSDL3_image.0.4.0.dylib" \
         "${LIB_DIR}/libgamespy.dylib" \
@@ -350,7 +363,8 @@ fi
 if [[ -f "${FONTCONFIG_ETC_DIR}/fonts.conf" ]]; then
     echo "  + Fontconfig config"
     mkdir -p "${RESOURCES_DIR}/fontconfig"
-    cp "${FONTCONFIG_ETC_DIR}/fonts.conf" "${RESOURCES_DIR}/fontconfig/fonts.conf"
+    # Without the cache folder that is relative to the app: writing there breaks the signature.
+    grep -v "<cachedir>" "${FONTCONFIG_ETC_DIR}/fonts.conf" > "${RESOURCES_DIR}/fontconfig/fonts.conf"
     rm -rf "${RESOURCES_DIR}/fontconfig/conf.d"
     if [[ -d "${FONTCONFIG_ETC_DIR}/conf.d" ]]; then
         cp -R "${FONTCONFIG_ETC_DIR}/conf.d" "${RESOURCES_DIR}/fontconfig/conf.d"
@@ -361,110 +375,9 @@ else
     echo "WARNING: ${FONTCONFIG_ETC_DIR}/fonts.conf not found - in-game font lookup may fail on macOS"
 fi
 
-# App launcher wrapper
-echo "  + App launcher"
-cat > "${MACOS_DIR}/run.sh" << 'WRAPPER'
-#!/bin/bash
-# GeneralsX @feature Copilot 19/03/2026 - App launcher with bundled runtime + default asset paths
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-CONTENTS_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
-RESOURCES_DIR="${CONTENTS_DIR}/Resources"
-BIN_DIR="${RESOURCES_DIR}/bin"
-LIB_DIR="${RESOURCES_DIR}/lib"
-
-export DYLD_LIBRARY_PATH="${LIB_DIR}:${BIN_DIR}:${DYLD_LIBRARY_PATH:-}"
-
-# SagePatch (optional QoL: F11 screenshot, Scroll Lock cursor lock, Ctrl+PgUp/Dn
-# brightness, Ctrl+1..5 window snap). Only loaded when the bundled dylib is
-# present and SAGE_PATCH_DISABLED is not set. Also seeds the engine INI loader
-# via Resources/Data/INI/GameData/SagePatch.ini.
-if [[ -f "${LIB_DIR}/libsage_patch.dylib" && "${SAGE_PATCH_DISABLED:-0}" != "1" ]]; then
-    if [[ -n "${DYLD_INSERT_LIBRARIES:-}" ]]; then
-        export DYLD_INSERT_LIBRARIES="${LIB_DIR}/libsage_patch.dylib:${DYLD_INSERT_LIBRARIES}"
-    else
-        export DYLD_INSERT_LIBRARIES="${LIB_DIR}/libsage_patch.dylib"
-    fi
-fi
-
-# GeneralsX @bugfix fbraz3 20/03/2026 DXVK requires this env var on non-Win32; SDL3 matches game windowing layer
-export DXVK_WSI_DRIVER="SDL3"
-
-# DXVK HUD: kept opt-in. MoltenVK on macOS 26 cannot compile DXVK's HUD
-# pipeline shader (gl_DrawID / SPIR-V DrawIndex has no MSL equivalent yet).
-# Defaulting it on causes the swap chain blit pipeline to fail. Users wanting
-# an FPS overlay set DXVK_HUD=fps themselves.
-export DXVK_HUD="${DXVK_HUD:-0}"
-
-if [[ -f "${RESOURCES_DIR}/MoltenVK_icd.json" ]]; then
-    export VK_ICD_FILENAMES="${RESOURCES_DIR}/MoltenVK_icd.json"
-    # GeneralsX @bugfix fbraz3 20/03/2026 Vulkan Loader 1.3.236+ uses VK_DRIVER_FILES; keep VK_ICD_FILENAMES for older loaders
-    export VK_DRIVER_FILES="${RESOURCES_DIR}/MoltenVK_icd.json"
-fi
-
-# GeneralsX @bugfix BenderAI 01/04/2026 Select default Zero Hour asset path by .big presence, with GeneralsMD fallback.
-# Default asset paths matching the standard macOS deploy layout (allow user override)
-export CNC_GENERALS_PATH="${CNC_GENERALS_PATH:-${HOME}/GeneralsX/Generals}"
-if [[ -z "${CNC_GENERALS_ZH_PATH:-}" ]]; then
-    if [[ -d "${HOME}/GeneralsX/GeneralsZH" && -n "$(compgen -G "${HOME}/GeneralsX/GeneralsZH/*.big" 2>/dev/null)" ]]; then
-        export CNC_GENERALS_ZH_PATH="${HOME}/GeneralsX/GeneralsZH"
-    elif [[ -d "${HOME}/GeneralsX/GeneralsMD" && -n "$(compgen -G "${HOME}/GeneralsX/GeneralsMD/*.big" 2>/dev/null)" ]]; then
-        export CNC_GENERALS_ZH_PATH="${HOME}/GeneralsX/GeneralsMD"
-    elif [[ -d "${HOME}/GeneralsX/GeneralsZH" ]]; then
-        export CNC_GENERALS_ZH_PATH="${HOME}/GeneralsX/GeneralsZH"
-    else
-        export CNC_GENERALS_ZH_PATH="${HOME}/GeneralsX/GeneralsMD"
-    fi
-fi
-
-# Backward compatibility for existing runtime readers
-if [[ -z "${CNC_GENERALS_INSTALLPATH:-}" ]]; then
-    export CNC_GENERALS_INSTALLPATH="${CNC_GENERALS_PATH}"
-fi
-
-if [[ -f "${RESOURCES_DIR}/dxvk.conf" ]]; then
-    export DXVK_CONFIG_FILE="${RESOURCES_DIR}/dxvk.conf"
-fi
-
-# GeneralsX @bugfix Copilot 24/03/2026 Set bundled Fontconfig config path to avoid "Cannot load default config file: (null)" on macOS.
-if [[ -f "${RESOURCES_DIR}/fontconfig/fonts.conf" ]]; then
-    export FONTCONFIG_FILE="${RESOURCES_DIR}/fontconfig/fonts.conf"
-    export FONTCONFIG_PATH="${RESOURCES_DIR}/fontconfig"
-fi
-
-# Without the archives the engine quits with no visible message, so say what is missing.
-if [[ -z "$(find "${CNC_GENERALS_ZH_PATH}/" -maxdepth 1 -iname 'INIZH.big' 2>/dev/null)" ]]; then
-    echo "ERROR: INIZH.big not found in ${CNC_GENERALS_ZH_PATH}" >&2
-    mkdir -p "${HOME}/GeneralsX/GeneralsZH"
-    /usr/bin/osascript -e 'display alert "Game files needed" message "Copy the contents of your own Zero Hour folder into GeneralsX/GeneralsZH in your home folder, then open the app again. INIZH.big must be at the top level. The original Generals files go in a folder named ZH_Generals inside it." buttons {"OK"}' >/dev/null
-    /usr/bin/open "${HOME}/GeneralsX/GeneralsZH"
-    exit 1
-fi
-
-# Run from the detected Zero Hour asset root when available.
-if [[ -d "${CNC_GENERALS_ZH_PATH}" ]]; then
-    cd "${CNC_GENERALS_ZH_PATH}"
-
-    # SagePatch INI override: the engine now auto-creates SagePatch.ini with
-    # defaults in the user data directory on first run.
-fi
-
-exec "${BIN_DIR}/GeneralsXZH" "$@"
-WRAPPER
-chmod +x "${MACOS_DIR}/run.sh"
-
-# Helper CLI launcher for terminal-based local tests.
-echo "  + run.sh"
-cat > "${STAGE_DIR}/run.sh" << 'RUNNER'
-#!/bin/bash
-# GeneralsX @feature Copilot 19/03/2026 Helper runner for launching the generated .app from terminal.
-SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-exec "${SCRIPT_DIR}/GeneralsXZH.app/Contents/MacOS/run.sh" "$@"
-RUNNER
-chmod +x "${STAGE_DIR}/run.sh"
-
 # Point every bundled binary at the bundled libraries, not at this machine's paths.
 echo "  + relocating library paths and signing"
-for f in "${BIN_DIR}/GeneralsXZH" "${LIB_DIR}"/*.dylib; do
+for f in "${GAME_BINARIES[@]}" "${LIB_DIR}"/*.dylib; do
     [[ -L "${f}" ]] && continue
     chmod u+w "${f}"
     while IFS= read -r dep; do
@@ -475,32 +388,19 @@ for f in "${BIN_DIR}/GeneralsXZH" "${LIB_DIR}"/*.dylib; do
         install_name_tool -delete_rpath "${rpath}" "${f}" 2>/dev/null || true
     done < <(extract_rpaths "${f}" | grep -E '^/' | sort -u || true)
 done
-install_name_tool -add_rpath "@executable_path/../lib" "${BIN_DIR}/GeneralsXZH" 2>/dev/null || true
+for f in "${GAME_BINARIES[@]}"; do
+    install_name_tool -add_rpath "@executable_path/../Resources/lib" "${f}" 2>/dev/null
+done
 
 # Ad-hoc by default; set GX_MAC_SIGN_IDENTITY to sign a release.
 MAC_SIGN_IDENTITY="${GX_MAC_SIGN_IDENTITY:--}"
-for f in "${LIB_DIR}"/*.dylib "${BIN_DIR}/GeneralsXZH"; do
+for f in "${LIB_DIR}"/*.dylib "${HELPERS_DIR}"/*.app "${APP_DIR}"; do
     [[ -L "${f}" ]] || codesign --force --sign "${MAC_SIGN_IDENTITY}" "${f}" 2>/dev/null
 done
-codesign --force --sign "${MAC_SIGN_IDENTITY}" "${APP_DIR}"
 codesign --verify --deep --strict "${APP_DIR}"
 
-# Create zip
-echo ""
-echo "Creating ${OUTPUT_ZIP}..."
-rm -f "${OUTPUT_ZIP}"
-(cd "${STAGE_DIR}" && zip -qry "${OUTPUT_ZIP}" "${APP_DIR_NAME}" run.sh)
-
-echo ""
-echo "Bundle complete: ${OUTPUT_ZIP}"
-echo "Contents:"
-unzip -l "${OUTPUT_ZIP}" | sed '1,3d;$d'
-echo ""
-echo "To use locally:"
-echo "  1) unzip ${OUTPUT_ZIP}"
-echo "  2) run: ./run.sh -win"
-echo "  3) or open: open ${APP_DIR_NAME}"
-echo ""
-echo "Runtime env defaults inside app launcher:"
-echo '  CNC_GENERALS_PATH=$HOME/GeneralsX/Generals'
-echo '  CNC_GENERALS_ZH_PATH=$HOME/GeneralsX/GeneralsZH (fallback: $HOME/GeneralsX/GeneralsMD)'
+rm -rf "${OUT_DIR}"
+mkdir -p "${OUT_DIR}"
+ditto "${APP_DIR}" "${OUT_DIR}/${APP_DIR_NAME}"
+ditto -c -k --keepParent "${OUT_DIR}/${APP_DIR_NAME}" "${OUT_DIR}/Generals-Launcher-macOS-arm64.zip"
+echo "App ready: ${OUT_DIR}/${APP_DIR_NAME}"

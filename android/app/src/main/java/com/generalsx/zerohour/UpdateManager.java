@@ -111,7 +111,7 @@ final class UpdateManager {
     private static final String KEY_SETTINGS_DATE = "settings_date";
 
     /**
-     * Forward Base has no signed update channel. The one this class was written for belongs to the
+     * Generals Launcher has no signed update channel. The one this class was written for belongs to the
      * upstream port and would replace this app's engine with upstream's build, so nothing is
      * fetched and nothing downloaded is loaded. New versions come from the Releases page.
      */

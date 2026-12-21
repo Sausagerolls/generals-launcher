@@ -1,28 +1,49 @@
-# Forward Base
+# Generals Launcher
 
-An unofficial build of the *Command & Conquer: Generals – Zero Hour* engine for **Mac, iPhone, iPad and Android**, from one source tree.
+A Mac app that puts *Command & Conquer: Generals* and its expansion *Zero Hour* on your **iPhone, iPad, Android device or Mac**, using your own game files.
 
-It is based on the source code Electronic Arts released under the GPL v3. It is not affiliated with or endorsed by Electronic Arts.
+It is an unofficial project, based on the source code Electronic Arts released under the GPL v3. It is not affiliated with or endorsed by Electronic Arts.
 
-**No game data is included.** You need your own copy of Zero Hour and the original Generals. The app does nothing without those files.
+**No game data is included.** You need your own copy of the game. Zero Hour also needs the original Generals files.
+
+## How to use it
+
+1. Open Generals Launcher on an Apple silicon Mac (macOS 15 or later).
+2. Choose the folder that holds your game files. The launcher finds both games inside it.
+3. Pick Generals, Zero Hour or both, and where to install them.
+4. Press **Install Missing Tools** if anything in the list is red.
+5. Press **Build and Install**. The launcher builds the game, installs it and copies your files to the device.
+
+To play on the Mac itself, pick **This Mac** and press **Play**. That needs no tools.
+
+| Target | What you need |
+|---|---|
+| Mac | Nothing else |
+| iPhone / iPad | Xcode, an Apple developer account signed in to Xcode, Developer Mode on the device, iOS 16.3 or later |
+| Android | USB debugging on the device, Android 9 or later, arm64 |
+
+The tools and builds take up to about 40 GB. The work folder can be on an external APFS drive (Launcher > Settings).
+
+## From the command line
+
+The launcher runs `scripts/launcher/gx.sh`, which works the same from a terminal:
+
+```
+scripts/launcher/gx.sh doctor ios          # list missing tools
+scripts/launcher/gx.sh fix vulkan          # install one of them
+scripts/launcher/gx.sh build mac           # build the launcher with both games in it
+scripts/launcher/gx.sh build ios zerohour
+```
 
 ## Status
 
 Work in progress. A platform is listed as working only after it has been built from this tree and run on real hardware.
 
-| Platform | Builds from this tree | Tested on hardware |
+| Platform | Generals | Zero Hour |
 |---|---|---|
-| macOS (Apple silicon) | in progress | not yet |
-| iPhone / iPad | in progress | not yet |
-| Android (arm64) | in progress | not yet |
-
-## Adding your game files
-
-You need the contents of your Zero Hour folder, with `INIZH.big` at the top level, and the original Generals files in a folder inside it named `ZH_Generals`.
-
-- **iPhone / iPad:** copy them into the app's folder with the Files app, or from a Mac in Finder under your device's Files tab.
-- **Android:** open the app and pick the folder that holds your files.
-- **Mac:** see `scripts/build/macos/`.
+| macOS (Apple silicon) | in progress | runs |
+| iPhone / iPad | in progress | runs on iPad mini 6 |
+| Android (arm64) | not built yet | not built yet |
 
 ## Changes in this tree
 
@@ -30,7 +51,9 @@ You need the contents of your Zero Hour folder, with `INIZH.big` at the top leve
 - Dependencies are built in release mode only.
 - The upstream engine update channel is turned off, so the app never replaces its own engine.
 - Prebuilt binaries and third-party installers were removed from the source tree.
-- New name, icon and app identifiers.
+- The original Generals also runs on iPhone and iPad.
+- Touch input and resolution fixes for iPhone and iPad.
+- The launcher, and new names, icons and app identifiers.
 
 ## Credits
 

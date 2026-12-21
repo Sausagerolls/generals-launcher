@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- GeneralsX @tweak Android port 03/10/2026 Backdrop of the launcher icon: a dark green with a
-     lighter centre, so the orange outline reads against it at any size and
+     lighter centre, so the gold star reads against it at any size and
      under any mask shape. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
@@ -15,8 +15,8 @@
                 android:centerX="54"
                 android:centerY="50"
                 android:gradientRadius="64"
-                android:startColor="#FF214840"
-                android:endColor="#FF0D1F1B" />
+                android:startColor="#FF4F6B36"
+                android:endColor="#FF1B2A14" />
         </aapt:attr>
     </path>
 </vector>

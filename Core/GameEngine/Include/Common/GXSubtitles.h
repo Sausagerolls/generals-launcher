@@ -44,7 +44,7 @@ namespace GXSubtitles
 #if defined(__ANDROID__)
 			char path[256];
 			const int userId = (int)(getuid() / 100000);
-			snprintf(path, sizeof(path), "/data/user/%d/io.github.sausagerolls.forwardbase/files/subtitles", userId);
+			snprintf(path, sizeof(path), "/data/user/%d/io.github.sausagerolls.generals/files/subtitles", userId);
 			s_state = access(path, F_OK) == 0 ? 1 : 0;
 #endif
 		}
