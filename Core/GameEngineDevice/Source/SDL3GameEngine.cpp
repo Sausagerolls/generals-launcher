@@ -1486,6 +1486,17 @@ void handleTouchEvent(SDL_Window *window, const SDL_Event &event)
 	GX_TRACE("handleTouchEvent: type=%u finger=%llu phase=%d px(%.2f,%.2f)\n",
 	         (unsigned)event.type, (unsigned long long)event.tfinger.fingerID, (int)s_touch.phase, px, py);
 
+	// A few taps in every log, so a report of dead touch input shows whether events arrive
+	// and where they land.
+	if (event.type == SDL_EVENT_FINGER_DOWN) {
+		static int s_loggedTaps = 0;
+		if (s_loggedTaps < 20) {
+			++s_loggedTaps;
+			fprintf(stderr, "[touch] down at %.3f,%.3f of %dx%d window, game position %.0f,%.0f, phase %d, on UI %d\n",
+			        event.tfinger.x, event.tfinger.y, winW, winH, px, py, (int)s_touch.phase, (int)touchIsOnUi);
+		}
+	}
+
 	switch (event.type) {
 	case SDL_EVENT_FINGER_DOWN:
 		if (s_touch.phase == TouchState::IDLE || s_touch.phase == TouchState::MOMENTUM) {

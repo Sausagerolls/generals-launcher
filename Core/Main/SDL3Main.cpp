@@ -1155,6 +1155,9 @@ int main(int argc, char* argv[])
 		// double-deliver finger 1 and fight the two-finger pan logic.
 		SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
 #endif
+#if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
+		SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
+#endif
 #if defined(__ANDROID__)
 		// Keep running (paused by our own lifecycle gate) instead of blocking
 		// inside SDL when the app loses focus; the render gate in
@@ -1385,6 +1388,16 @@ int main(int argc, char* argv[])
 			// the engine's resolution-aware font scaling (GlobalLanguage).
 			int winW = 0, winH = 0;
 			SDL_GetWindowSizeInPixels(TheSDL3Window, &winW, &winH);
+#if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
+			// The app is landscape only, but the still-hidden window can report the device's
+			// portrait size here. Skipping the block below then left the game at 800x600.
+			fprintf(stderr, "INFO: iOS window at startup: %dx%d pixels\n", winW, winH);
+			if (winW < winH) {
+				const int portraitW = winW;
+				winW = winH;
+				winH = portraitW;
+			}
+#endif
 			if (!userSetRes && winW > 0 && winH > 0 && winW > winH) {
 				static char xresVal[16], yresVal[16];
 				static char xresFlag[] = "-xres";

@@ -522,6 +522,23 @@ inline Bool isResolutionSupported(const ResolutionDescClass &res)
 
 // SDL3 display size providers for DX8Wrapper pillarbox (registered at init)
 #ifdef SAGE_USE_SDL3
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#endif
+
+// The iOS app is landscape only, but while the window is still rotating at launch both size
+// queries can report portrait. The renderer keeps whatever it reads there, so correct it here.
+static void SDL3_ForceLandscapeOnIOS(int& w, int& h)
+{
+#if defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE
+	if (w < h) {
+		const int portraitW = w;
+		w = h;
+		h = portraitW;
+	}
+#endif
+}
+
 static bool SDL3_GetNativeDisplaySize(int& outW, int& outH, float& outDensity)
 {
 	extern SDL_Window* TheSDL3Window;
@@ -532,6 +549,7 @@ static bool SDL3_GetNativeDisplaySize(int& outW, int& outH, float& outDensity)
 	outDensity = mode->pixel_density > 0 ? mode->pixel_density : 1.0f;
 	outW = (int)(mode->w * outDensity);
 	outH = (int)(mode->h * outDensity);
+	SDL3_ForceLandscapeOnIOS(outW, outH);
 	return true;
 }
 
@@ -545,6 +563,7 @@ static bool SDL3_GetWindowSizeInPixels(int& outW, int& outH, float& outDensity)
 	if (physW <= 0 || physH <= 0) return false;
 	outW = physW;
 	outH = physH;
+	SDL3_ForceLandscapeOnIOS(outW, outH);
 	outDensity = (logW > 0) ? (float)physW / (float)logW : 1.0f;
 	return true;
 }

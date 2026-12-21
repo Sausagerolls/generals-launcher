@@ -226,6 +226,14 @@ bool DX8Wrapper::Pillarbox_Setup(int gameW, int gameH)
 				density = 1.0f;
 			}
 		}
+	} else {
+		// The backbuffer size is known, but Pillarbox_Get_Rect() still needs the density: it
+		// reports the picture in window points, which is what touch and mouse positions use.
+		// Left at 1.0, every tap on a high-density screen landed at a fraction of its position.
+		int unusedW = 0, unusedH = 0;
+		if (!GetWindowSize(unusedW, unusedH, density)) {
+			density = 1.0f;
+		}
 	}
 
 	int renderW = (int)(gameW * kPillarboxRenderScale) & ~1;
