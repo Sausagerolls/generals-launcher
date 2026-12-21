@@ -29,7 +29,7 @@
       },
       {
         "name": "ffmpeg",
-        "platform": "ios | android",
+        "platform": "ios | osx | android",
         "features": ["avcodec", "avformat", "swscale", "swresample"]
       }
     ],

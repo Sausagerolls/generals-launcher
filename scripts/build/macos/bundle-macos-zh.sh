@@ -308,8 +308,10 @@ fi
 # Vulkan + MoltenVK
 if [[ -n "${VULKAN_SDK_ROOT}" ]]; then
     echo "  + libvulkan + libMoltenVK (from ${VULKAN_SDK_ROOT})"
-    cp "${VULKAN_SDK_ROOT}/lib/libvulkan.dylib" "${LIB_DIR}/"
-    cp "${VULKAN_SDK_ROOT}/lib/libvulkan.1.dylib" "${LIB_DIR}/" 2>/dev/null || true
+    # One file, one link. SDL opens libvulkan.1.dylib and DXVK opens libvulkan.dylib; as two
+    # separate files they load as two loaders, and each rejects the other's VkInstance.
+    cp -L "${VULKAN_SDK_ROOT}/lib/libvulkan.1.dylib" "${LIB_DIR}/libvulkan.1.dylib"
+    ln -sf libvulkan.1.dylib "${LIB_DIR}/libvulkan.dylib"
     cp "${VULKAN_SDK_ROOT}/lib/libMoltenVK.dylib" "${LIB_DIR}/"
     cat > "${RESOURCES_DIR}/MoltenVK_icd.json" <<'EOF'
 {
@@ -429,6 +431,15 @@ if [[ -f "${RESOURCES_DIR}/fontconfig/fonts.conf" ]]; then
     export FONTCONFIG_PATH="${RESOURCES_DIR}/fontconfig"
 fi
 
+# Without the archives the engine quits with no visible message, so say what is missing.
+if [[ -z "$(find "${CNC_GENERALS_ZH_PATH}/" -maxdepth 1 -iname 'INIZH.big' 2>/dev/null)" ]]; then
+    echo "ERROR: INIZH.big not found in ${CNC_GENERALS_ZH_PATH}" >&2
+    mkdir -p "${HOME}/GeneralsX/GeneralsZH"
+    /usr/bin/osascript -e 'display alert "Game files needed" message "Copy the contents of your own Zero Hour folder into GeneralsX/GeneralsZH in your home folder, then open the app again. INIZH.big must be at the top level. The original Generals files go in a folder named ZH_Generals inside it." buttons {"OK"}' >/dev/null
+    /usr/bin/open "${HOME}/GeneralsX/GeneralsZH"
+    exit 1
+fi
+
 # Run from the detected Zero Hour asset root when available.
 if [[ -d "${CNC_GENERALS_ZH_PATH}" ]]; then
     cd "${CNC_GENERALS_ZH_PATH}"
@@ -441,9 +452,6 @@ exec "${BIN_DIR}/GeneralsXZH" "$@"
 WRAPPER
 chmod +x "${MACOS_DIR}/run.sh"
 
-# Keep compatibility with direct calls using the game name.
-ln -sf run.sh "${MACOS_DIR}/GeneralsXZH"
-
 # Helper CLI launcher for terminal-based local tests.
 echo "  + run.sh"
 cat > "${STAGE_DIR}/run.sh" << 'RUNNER'
@@ -454,11 +462,34 @@ exec "${SCRIPT_DIR}/GeneralsXZH.app/Contents/MacOS/run.sh" "$@"
 RUNNER
 chmod +x "${STAGE_DIR}/run.sh"
 
+# Point every bundled binary at the bundled libraries, not at this machine's paths.
+echo "  + relocating library paths and signing"
+for f in "${BIN_DIR}/GeneralsXZH" "${LIB_DIR}"/*.dylib; do
+    [[ -L "${f}" ]] && continue
+    chmod u+w "${f}"
+    while IFS= read -r dep; do
+        [[ -f "${LIB_DIR}/$(basename "${dep}")" ]] || { echo "ERROR: ${f} needs unbundled ${dep}" >&2; exit 1; }
+        install_name_tool -change "${dep}" "@rpath/$(basename "${dep}")" "${f}" 2>/dev/null
+    done < <(otool -L "${f}" | awk '/^\t/ {print $1}' | grep -E '^/(opt|usr/local|Volumes|Users)/' | sort -u || true)
+    while IFS= read -r rpath; do
+        install_name_tool -delete_rpath "${rpath}" "${f}" 2>/dev/null || true
+    done < <(extract_rpaths "${f}" | grep -E '^/' | sort -u || true)
+done
+install_name_tool -add_rpath "@executable_path/../lib" "${BIN_DIR}/GeneralsXZH" 2>/dev/null || true
+
+# Ad-hoc by default; set GX_MAC_SIGN_IDENTITY to sign a release.
+MAC_SIGN_IDENTITY="${GX_MAC_SIGN_IDENTITY:--}"
+for f in "${LIB_DIR}"/*.dylib "${BIN_DIR}/GeneralsXZH"; do
+    [[ -L "${f}" ]] || codesign --force --sign "${MAC_SIGN_IDENTITY}" "${f}" 2>/dev/null
+done
+codesign --force --sign "${MAC_SIGN_IDENTITY}" "${APP_DIR}"
+codesign --verify --deep --strict "${APP_DIR}"
+
 # Create zip
 echo ""
 echo "Creating ${OUTPUT_ZIP}..."
 rm -f "${OUTPUT_ZIP}"
-(cd "${STAGE_DIR}" && zip -r "${OUTPUT_ZIP}" "${APP_DIR_NAME}" run.sh)
+(cd "${STAGE_DIR}" && zip -qry "${OUTPUT_ZIP}" "${APP_DIR_NAME}" run.sh)
 
 echo ""
 echo "Bundle complete: ${OUTPUT_ZIP}"

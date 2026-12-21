@@ -86,11 +86,21 @@ elseif(APPLE AND SAGE_USE_MOLTENVK)
   if(SAGE_DXVK_USE_LOCAL_FORK AND EXISTS "${DXVK_LOCAL_FORK_DIR}/.git")
     set(DXVK_SOURCE_DIR "${DXVK_LOCAL_FORK_DIR}")
     message(STATUS "DXVK macOS build: using local fork source at ${DXVK_SOURCE_DIR}")
+    # Both Apple builds: compile fix for newer libc++ (idempotent, same as below).
+    execute_process(
+      COMMAND git -C "${DXVK_LOCAL_FORK_DIR}" apply --reverse --check "${CMAKE_SOURCE_DIR}/Patches/dxvk-apple-empty-tuple.patch"
+      RESULT_VARIABLE DXVK_TUPLE_PATCH_APPLIED
+      ERROR_QUIET)
+    if(NOT DXVK_TUPLE_PATCH_APPLIED EQUAL 0)
+      execute_process(
+        COMMAND git -C "${DXVK_LOCAL_FORK_DIR}" apply "${CMAKE_SOURCE_DIR}/Patches/dxvk-apple-empty-tuple.patch"
+        COMMAND_ERROR_IS_FATAL ANY)
+    endif()
     # iOS needs Patches/dxvk-ios.patch (bundle-relative MoltenVK dlopen + SDL3
     # drawable fixes) — apply it idempotently: skip when the working tree
     # already carries it (reverse-check passes), fail the configure otherwise
     # so an unpatched DXVK can never ship silently.
-    if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    if(APPLE) # shared checkout: Mac and iOS must see the same sources
       execute_process(
         COMMAND git -C "${DXVK_LOCAL_FORK_DIR}" apply --reverse --check "${CMAKE_SOURCE_DIR}/Patches/dxvk-ios.patch"
         RESULT_VARIABLE DXVK_PATCH_ALREADY_APPLIED
@@ -185,7 +195,7 @@ elseif(APPLE AND SAGE_USE_MOLTENVK)
   # system SDL2 (e.g. Homebrew) and compiles the WSI as Sdl2WsiDriver, which cannot
   # drive the SDL3 window the game creates (D3D device creation then fails at runtime).
   set(DXVK_SDL3_PC_DIR "${CMAKE_BINARY_DIR}/sdl3-pkgconfig")
-  file(WRITE "${DXVK_SDL3_PC_DIR}/sdl3.pc"
+  file(WRITE "${DXVK_SDL3_PC_DIR}/SDL3.pc"
 "prefix=${CMAKE_BINARY_DIR}/_deps
 libdir=\${prefix}/sdl3-build
 includedir=\${prefix}/sdl3-src/include
@@ -233,6 +243,11 @@ Cflags: -I\${includedir}
       INSTALL_COMMAND   ""
       UPDATE_DISCONNECTED FALSE
     )
+  endif()
+
+  # DXVK's SDL3 window layer links the in-tree SDL3, so it has to exist first.
+  if(TARGET SDL3-shared)
+    add_dependencies(dxvk_macos_build SDL3-shared)
   endif()
 
   # Copy libdxvk_d3d9 + libdxvk_d3d8 to build dir and create unversioned symlinks.

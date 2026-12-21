@@ -115,3 +115,6 @@ android-staging/
 *.apk
 *.ipa
 *.big
+/GeneralsXZH-macos-arm64.zip
+/ios/build/
+/ios/*.xcodeproj/
