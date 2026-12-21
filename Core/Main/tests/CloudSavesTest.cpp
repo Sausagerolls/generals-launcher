@@ -17,7 +17,7 @@ static int count(const fs::path &dir) { int n = 0; for (auto &e : fs::directory_
 struct Device {
 	fs::path save;
 	CloudSaveSync sync;
-	explicit Device(const char *name) : save(root / name / "Save"), sync(save, root / "cloud", root / name / "state") { fs::create_directories(save); }
+	explicit Device(const char *name) : save(root / name / "Save"), sync(save, root / "cloud", root / name / "state", "G ") { fs::create_directories(save); }
 };
 static void fresh() { fs::remove_all(root); fs::create_directories(root); }
 
@@ -53,6 +53,22 @@ int main()
 	  put(a.save / "00000000.sav", "new"); a.sync.sync(true); b.sync.sync(true);
 	  CHECK(get(b.save / "00000000.sav") == "new"); }
 
+	{ fresh(); Device a("a"), b("b");                       // the record arrives late, after a re-upload
+	  put(a.save / "00000000.sav", "old"); a.sync.sync(true); b.sync.sync(true);
+	  fs::remove(a.save / "00000000.sav"); a.sync.sync(true);
+	  fs::path mark; for (auto &e : fs::directory_iterator(root / "cloud")) if (e.path().extension() == ".deleted") mark = e.path();
+	  CHECK(!mark.empty()); fs::rename(mark, root / "held"); b.sync.sync(true);
+	  CHECK(count(root / "cloud") == 1); fs::rename(root / "held", mark);
+	  a.sync.sync(true); b.sync.sync(true); a.sync.sync(true); b.sync.sync(true);
+	  CHECK(count(a.save) == 0 && count(b.save) == 0 && count(root / "cloud") == 0);
+	  put(a.save / "00000000.sav", "old"); a.sync.sync(true); b.sync.sync(true); // player puts it back
+	  CHECK(count(a.save) == 1 && get(b.save / "00000000.sav") == "old"); }
+
+	{ fresh(); Device a("a");                               // the other game's saves are not touched
+	  put(root / "cloud" / "Zero Hour 00000000.sav", "zh"); a.sync.sync(true);
+	  CHECK(count(a.save) == 0 && count(root / "cloud") == 1);
+	  for (auto &e : fs::directory_iterator(root / "cloud")) CHECK(!e.is_directory()); }
+
 	{ fresh(); Device a("a"), b("b");                       // deleted here, played on there: keep it
 	  put(a.save / "00000000.sav", "old"); a.sync.sync(true); b.sync.sync(true);
 	  put(b.save / "00000000.sav", "played on"); b.sync.sync(true);
@@ -66,7 +82,7 @@ int main()
 
 	{ fresh(); { Device a("a"); put(a.save / "00000000.sav", "mine"); a.sync.sync(true); }
 	  fs::remove_all(root / "a" / "Save");                    // reset install gets its saves back
-	  CloudSaveSync again(root / "a" / "Save", root / "cloud", root / "a" / "state"); again.sync(true);
+	  CloudSaveSync again(root / "a" / "Save", root / "cloud", root / "a" / "state", "G "); again.sync(true);
 	  CHECK(get(root / "a" / "Save" / "00000000.sav") == "mine" && count(root / "cloud") == 1); }
 
 	{ fresh(); Device a("a"), b("b");                       // not downloaded yet: wait, change nothing
@@ -74,7 +90,7 @@ int main()
 	  put(b.save / "00000000.sav", "mac"); b.sync.isReady = [](const fs::path &) { return false; };
 	  CHECK(b.sync.sync(true) == 0 && get(b.save / "00000000.sav") == "mac");
 	  put(b.save / "00000005.sav", "fresh"); CHECK(b.sync.sync(false) == 0); // still settling
-	  put(root / "cloud" / ".00000007.sav.icloud", "x"); fs::remove(b.save / "00000005.sav");
+	  put(root / "cloud" / ".G 00000007.sav.icloud", "x"); fs::remove(b.save / "00000005.sav");
 	  put(b.save / "00000007.sav", "local seven"); CHECK(b.sync.sync(true) == 0); }
 
 	fs::remove_all(root);

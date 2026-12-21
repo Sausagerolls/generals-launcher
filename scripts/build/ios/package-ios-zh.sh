@@ -59,37 +59,51 @@ if [[ ! -f "${GAME_BIN}" ]]; then
     exit 1
 fi
 
-# GX_ICLOUD_CONTAINER=iCloud.<id> turns on save syncing. Needs a paid Apple developer account.
-SIGNING_ARGS=()
-if [[ -n "${GX_ICLOUD_CONTAINER:-}" ]]; then
+# GX_ICLOUD_CONTAINER=iCloud.<id> turns on save syncing. Xcode creates the container. A free
+# Apple account cannot have one; the app is then built without syncing.
+write_entitlements() {
     mkdir -p "${DERIVED}"
-    CLOUD_ENTITLEMENTS="${DERIVED}/cloud.entitlements"
-    cat > "${CLOUD_ENTITLEMENTS}" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-    <key>com.apple.developer.icloud-container-identifiers</key><array><string>${GX_ICLOUD_CONTAINER}</string></array>
-    <key>com.apple.developer.ubiquity-container-identifiers</key><array><string>${GX_ICLOUD_CONTAINER}</string></array>
-    <key>com.apple.developer.icloud-services</key><array><string>CloudDocuments</string></array>
-</dict></plist>
-PLIST
-    SIGNING_ARGS+=("CODE_SIGN_ENTITLEMENTS=${CLOUD_ENTITLEMENTS}")
-fi
+    {
+        echo '<?xml version="1.0" encoding="UTF-8"?>'
+        echo '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
+        echo '<plist version="1.0"><dict>'
+        if [[ -n "${GX_ICLOUD_CONTAINER:-}" ]]; then
+            echo "<key>com.apple.developer.icloud-container-identifiers</key><array><string>${GX_ICLOUD_CONTAINER}</string></array>"
+            echo "<key>com.apple.developer.ubiquity-container-identifiers</key><array><string>${GX_ICLOUD_CONTAINER}</string></array>"
+            echo "<key>com.apple.developer.icloud-services</key><array><string>CloudDocuments</string></array>"
+        fi
+        echo '</dict></plist>'
+    } > "${DERIVED}/app.entitlements"
+}
+
+DESTINATION="generic/platform=iOS"
+[[ -z "${GX_DEVICE:-}" ]] || DESTINATION="id=${GX_DEVICE}"
+build_shell() {
+    write_entitlements
+    rm -rf "${DERIVED}/Build/Products/Release-iphoneos/${APP_NAME}.app"
+    xcodebuild -project "${IOS_DIR}/${APP_NAME}.xcodeproj" \
+        -scheme "${APP_NAME}" -configuration Release \
+        -destination "${DESTINATION}" \
+        -derivedDataPath "${DERIVED}" \
+        ASSETCATALOG_COMPILER_APPICON_NAME="${ICON_SET}" GX_DISPLAY_NAME="${DISPLAY_NAME}" \
+        -allowProvisioningUpdates -allowProvisioningDeviceRegistration build > "${DERIVED}/xcodebuild.log" 2>&1
+}
 
 echo "==> Generating Xcode project (xcodegen)"
+export GX_BUNDLE_ID GX_TEAM_ID
+write_entitlements
 (cd "${IOS_DIR}" && xcodegen generate --quiet)
 
 echo "==> Building provisioning shell app"
-rm -rf "${DERIVED}/Build/Products/Release-iphoneos/${APP_NAME}.app"
-xcodebuild -project "${IOS_DIR}/${APP_NAME}.xcodeproj" \
-    -scheme "${APP_NAME}" -configuration Release \
-    -destination 'generic/platform=iOS' \
-    -derivedDataPath "${DERIVED}" \
-    DEVELOPMENT_TEAM="${TEAM_ID}" \
-    PRODUCT_BUNDLE_IDENTIFIER="${BUNDLE_ID}" \
-    ASSETCATALOG_COMPILER_APPICON_NAME="${ICON_SET}" GX_DISPLAY_NAME="${DISPLAY_NAME}" \
-    ${SIGNING_ARGS[@]+"${SIGNING_ARGS[@]}"} \
-    -allowProvisioningUpdates build | grep -E "error:|BUILD" || true
+if ! build_shell; then
+    if [[ -n "${GX_ICLOUD_CONTAINER:-}" ]] && grep "error:" "${DERIVED}/xcodebuild.log" | grep -qiE "icloud|ubiquity"; then
+        grep "error:" "${DERIVED}/xcodebuild.log" | sort -u
+        echo "NOTE: Apple did not allow iCloud for ${BUNDLE_ID}, so ${DISPLAY_NAME} was built without save syncing. It needs a paid developer account."
+        GX_ICLOUD_CONTAINER=""
+        build_shell || true
+    fi
+fi
+grep -E "error:|BUILD" "${DERIVED}/xcodebuild.log" | sort -u || true
 
 SHELL_APP="${DERIVED}/Build/Products/Release-iphoneos/${APP_NAME}.app"
 if [[ ! -d "${SHELL_APP}" ]]; then

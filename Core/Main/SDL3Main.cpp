@@ -92,7 +92,7 @@
 #define GX_GAME_TITLE "Command & Conquer Generals: Zero Hour"
 #define GX_USERDATA_LEAF "Command and Conquer Generals Zero Hour Data"
 #define GX_SETTINGS_LEAF "GeneralsZH"
-#define GX_CLOUD_FOLDER "Zero Hour Saves"
+#define GX_CLOUD_PREFIX "Zero Hour "
 #define GX_MAIN_ARCHIVE "INIZH.big"
 #define GX_DATA_HELP "Copy the contents of your own Zero Hour folder into this app's folder, " \
 	"then open the app again.\n\n" \
@@ -104,7 +104,7 @@
 #define GX_GAME_TITLE "Command & Conquer Generals"
 #define GX_USERDATA_LEAF "Command and Conquer Generals Data"
 #define GX_SETTINGS_LEAF "Generals"
-#define GX_CLOUD_FOLDER "Generals Saves"
+#define GX_CLOUD_PREFIX "Generals "
 #define GX_MAIN_ARCHIVE "INI.big"
 #define GX_DATA_HELP "Copy the contents of your own Command & Conquer Generals folder into this " \
 	"app's folder, then open the app again.\n\n" \
@@ -1512,7 +1512,7 @@ int main(int argc, char* argv[])
 
 		// Call cross-platform game entry point
 #if defined(__APPLE__)
-		CloudSaves_Start(GX_SETTINGS_LEAF, GX_CLOUD_FOLDER);
+		CloudSaves_Start(GX_SETTINGS_LEAF, GX_CLOUD_PREFIX);
 #endif
 		exitcode = GameMain();
 #if defined(__APPLE__)

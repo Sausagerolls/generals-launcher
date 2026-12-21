@@ -13,7 +13,7 @@
 static std::mutex s_mutex;
 static std::unique_ptr<CloudSaveSync> s_sync;
 static dispatch_source_t s_timer;
-static NSString *s_leaf, *s_folder;
+static NSString *s_leaf, *s_prefix;
 
 // The app's iCloud folder, or nil when iCloud is off, signed out or not set up for this app.
 static NSURL *cloudDocuments()
@@ -58,12 +58,12 @@ static void keepConflictVersions(NSURL *folder)
 {
 	NSFileManager *files = NSFileManager.defaultManager;
 	for (NSURL *url in [files contentsOfDirectoryAtURL:folder includingPropertiesForKeys:nil options:0 error:nil]) {
-		if ([url.pathExtension caseInsensitiveCompare:@"sav"] != NSOrderedSame)
+		if ([url.pathExtension caseInsensitiveCompare:@"sav"] != NSOrderedSame || ![url.lastPathComponent hasPrefix:s_prefix])
 			continue;
 		for (NSFileVersion *version in [NSFileVersion unresolvedConflictVersionsOfItemAtURL:url]) {
 			NSURL *copy = nil;
 			for (int i = 0; copy == nil || [files fileExistsAtPath:copy.path]; ++i)
-				copy = [folder URLByAppendingPathComponent:[NSString stringWithFormat:@"%08d.sav", 90000000 + i]];
+				copy = [folder URLByAppendingPathComponent:[NSString stringWithFormat:@"%@%08d.sav", s_prefix, 90000000 + i]];
 			if ([version replaceItemAtURL:copy options:0 error:nil])
 				version.resolved = YES;
 		}
@@ -79,14 +79,15 @@ static void syncOnce(bool final)
 		NSURL *documents = cloudDocuments();
 		if (documents == nil)
 			return;
-		NSURL *cloud = [documents URLByAppendingPathComponent:s_folder];
+		NSURL *cloud = documents;
 		if (!s_sync) {
 			NSString *data = [NSHomeDirectory() stringByAppendingPathComponent:
 				[@"Library/Application Support/GeneralsX" stringByAppendingPathComponent:s_leaf]];
 			s_sync = std::make_unique<CloudSaveSync>(
 				[data stringByAppendingPathComponent:@"Save"].fileSystemRepresentation,
 				cloud.fileSystemRepresentation,
-				[data stringByAppendingPathComponent:@"CloudSaves.state"].fileSystemRepresentation);
+				[data stringByAppendingPathComponent:@"CloudSaves.state"].fileSystemRepresentation,
+				s_prefix.UTF8String);
 			s_sync->isReady = isDownloaded;
 			fprintf(stderr, "INFO: cloud saves: syncing with %s\n", cloud.fileSystemRepresentation);
 		}
@@ -101,12 +102,12 @@ static void syncOnce(bool final)
 	}
 }
 
-void CloudSaves_Start(const char *settingsLeaf, const char *cloudFolder)
+void CloudSaves_Start(const char *settingsLeaf, const char *cloudPrefix)
 {
 	{
 		std::lock_guard<std::mutex> lock(s_mutex);
 		s_leaf = @(settingsLeaf);
-		s_folder = @(cloudFolder);
+		s_prefix = @(cloudPrefix);
 	}
 	dispatch_queue_t queue = dispatch_queue_create("cloud-saves", dispatch_queue_attr_make_with_qos_class(
 		DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0));

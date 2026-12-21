@@ -14,6 +14,7 @@
 # Settings, all optional unless noted:
 #   GX_WORK       folder for tools and caches; about 40 GB with every target
 #   GX_SOURCE     source tree to build (default: the tree this script is in)
+#   GX_DEVICE     iPhone or iPad to register with Apple while building
 #   GX_TEAM_ID    Apple Developer team id      (required for ios)
 #   GX_BUNDLE_ID  prefix for the iOS app ids   (required for ios)
 #   GX_BUNDLE_ID_GENERALS, GX_BUNDLE_ID_ZEROHOUR   full ids, to override the prefix
@@ -165,7 +166,7 @@ build() {
             for g in $(games_for "${game}"); do
                 step "Packaging ${g}"
                 GX_GAME="${g}" GX_BUNDLE_ID="$(bundle_id "${g}")" GX_MOLTENVK="$(moltenvk_framework)" \
-                    bash scripts/build/ios/package-ios-zh.sh || die "Packaging failed.${GX_ICLOUD_CONTAINER:+ If the text above names an iCloud container: create ${GX_ICLOUD_CONTAINER} at developer.apple.com > Identifiers, add it to the app ID $(bundle_id "${g}"), or turn off save syncing.}"
+                    bash scripts/build/ios/package-ios-zh.sh || die "Packaging failed"
             done ;;
         android)
             # The Android build patches its own copy of DXVK, so it works in a copy of the tree.
@@ -230,8 +231,20 @@ mac_identity() {
 
 archive_sizes() { find "$1" -maxdepth 1 -iname "*.big" ! -name "._*" -exec stat -f "%z %N" {} + | sed "s|$1/*||" | sort; }
 
+# The folder to copy a game's files from: the installed copy when it has the same archives, since
+# copying within one disk shares the space (APFS clones); otherwise the player's own folder.
+nearest_copy() {
+    [[ -d "$2" && "$(archive_sizes "$2")" == "$(archive_sizes "$1")" ]] && echo "$2" || echo "$1"
+}
+
+# Kilobytes that copying from "$2" takes, nothing when it is not the player's folder "$1".
+copy_size() {
+    [[ "$1" == "$2" ]] || { echo 0; return; }
+    du -sck "$1"/*.[bB][iI][gG] "$1/Data" 2>/dev/null | awk 'END {print $1}'
+}
+
 install_mac() {
-    local folder="$1" game="$2" app g name binary template engine stage target data archive need free id base="" identity
+    local folder="$1" game="$2" app g name binary template engine stage target data archive need free id base zhfrom="" inner identity
     app="${GX_MAC_APP:-}"
     if [[ -z "${app}" ]]; then
         app="$(cd "${HERE}/../.." 2>/dev/null && pwd)"                       # inside the launcher
@@ -243,15 +256,20 @@ install_mac() {
     [[ "${game}" == generals || -d "${CNC_GENERALS_ZH_PATH:-}" ]] || die "Choose your Zero Hour folder first"
     mkdir -p "${folder}" || die "Cannot write to ${folder}"
 
-    # Zero Hour carries the original game's files too; Generals then shares them on disk (APFS clones).
-    if [[ "${game}" == generals ]]; then
-        base="${folder}/Zero Hour.app/Contents/Resources/GameData/ZH_Generals"
-        [[ -d "${base}" && "$(archive_sizes "${base}")" == "$(archive_sizes "${CNC_GENERALS_PATH}")" ]] || base=""
+    # Zero Hour carries the original game's files too, and Generals then shares them on disk.
+    inner="${folder}/Zero Hour.app/Contents/Resources/GameData"
+    base="$(nearest_copy "${CNC_GENERALS_PATH}" "${inner}/ZH_Generals")"
+    [[ "${base}" != "${CNC_GENERALS_PATH}" || "${game}" == zerohour ]] ||
+        base="$(nearest_copy "${CNC_GENERALS_PATH}" "${folder}/Generals.app/Contents/Resources/GameData")"
+    need="$(copy_size "${CNC_GENERALS_PATH}" "${base}")"
+    if [[ "${game}" != generals ]]; then
+        zhfrom="$(nearest_copy "${CNC_GENERALS_ZH_PATH}" "${inner}")"
+        need=$(( need + $(copy_size "${CNC_GENERALS_ZH_PATH}" "${zhfrom}") ))
     fi
-    [[ -n "${base}" ]] && need=0 || need="$(du -sck "${CNC_GENERALS_PATH}"/*.[bB][iI][gG] "${CNC_GENERALS_PATH}/Data" 2>/dev/null | awk 'END {print $1}')"
-    [[ "${game}" == generals ]] || need=$(( need + $(du -sck "${CNC_GENERALS_ZH_PATH}"/*.[bB][iI][gG] "${CNC_GENERALS_ZH_PATH}/Data" 2>/dev/null | awk 'END {print $1}') ))
+    need=$(( need + 307200 ))   # engines, and room to work in
+    [[ "${game}" != both ]] || need=$(( need + 307200 ))
     free="$(df -k "${folder}" | awk 'END {print $4}')"
-    (( free > need + 1048576 )) || die "Not enough space in ${folder}: needs $(( need / 1048576 + 2 )) GB, has $(( free / 1048576 )) GB"
+    (( free > need )) || die "Not enough space in ${folder}: needs $(( need / 1024 )) MB, has $(( free / 1024 )) MB"
 
     identity="$(mac_identity)"
     for g in $([[ "${game}" == both ]] && echo "zerohour generals" || echo "${game}"); do
@@ -267,16 +285,17 @@ install_mac() {
 
         step "Preparing ${name}"
         rm -rf "${stage}"
+        STAGE="${stage}"; trap 'rm -rf "${STAGE}"' EXIT   # leave nothing behind after a failure
         ditto --norsrc "${template}" "${stage}" || die "Copy failed"
         for item in lib fontconfig dxvk.conf MoltenVK_icd.json; do
             ditto --norsrc "${engine}/${item}" "${stage}/Contents/Resources/${item}" || die "Copy failed"
         done
         data="${stage}/Contents/Resources/GameData"
         if [[ $g == generals ]]; then
-            local_data "${base:-${CNC_GENERALS_PATH}}" "${data}"
+            local_data "${base}" "${data}"
         else
-            local_data "${CNC_GENERALS_ZH_PATH}" "${data}"
-            local_data "${CNC_GENERALS_PATH}" "${data}/ZH_Generals"
+            local_data "${zhfrom}" "${data}"
+            local_data "${base}" "${data}/ZH_Generals"
             base="${target}/Contents/Resources/GameData/ZH_Generals"
         fi
         [[ -n "$(find "${data}" -maxdepth 1 -iname "${archive}")" ]] || die "${archive} is missing from your ${name} files"
@@ -377,7 +396,7 @@ case "${1:-}" in
     build)   [[ "${2:-}" =~ ^(mac|ios|android)$ ]] || die "usage: gx.sh build mac|ios|android [game]"; build "$2" "${3:-both}" ;;
     install) install_app "${2:?ios or android?}" "${3:?device?}" "${4:-both}" ;;
     copy)    copy_data "${2:?ios or android?}" "${3:?device?}" "${4:?game?}" ;;
-    *) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+    *) awk 'NR > 1 && !/^#/ {exit} NR > 1 {sub(/^# ?/, ""); print}' "$0"; exit 1 ;;
 esac
 }
 main "$@"; exit

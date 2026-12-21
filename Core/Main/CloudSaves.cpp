@@ -3,7 +3,6 @@
 #include <chrono>
 #include <cstdio>
 #include <fstream>
-#include <set>
 #include <strings.h>
 #include <vector>
 
@@ -31,8 +30,8 @@ static bool copyWhole(const fs::path &from, const fs::path &to)
 	return true;
 }
 
-CloudSaveSync::CloudSaveSync(fs::path local, fs::path cloud, fs::path state)
-	: m_local(std::move(local)), m_cloud(std::move(cloud)), m_state(std::move(state))
+CloudSaveSync::CloudSaveSync(fs::path local, fs::path cloud, fs::path state, std::string prefix)
+	: m_local(std::move(local)), m_cloud(std::move(cloud)), m_state(std::move(state)), m_prefix(std::move(prefix))
 {
 	readState();
 }
@@ -69,16 +68,30 @@ CloudSaveSync::Listing CloudSaveSync::list(const fs::path &dir, bool isCloud, bo
 {
 	Listing result;
 	std::error_code error;
+	if (isCloud)
+		m_deleted.clear();
 	for (const auto &entry : fs::directory_iterator(dir, error)) {
 		std::string name = entry.path().filename().string();
-		// Older iOS versions show a file that is not downloaded as ".name.icloud".
-		if (isCloud && name.size() > 8 && name[0] == '.' && name.compare(name.size() - 7, 7, ".icloud") == 0) {
-			name = name.substr(1, name.size() - 8);
-			if (isSave(name)) {
-				if (isReady) isReady(dir / name);
-				result[name] = "";
+		if (isCloud) {
+			// Older iOS versions show a file that is not downloaded as ".name.icloud".
+			const bool waiting = name.size() > 8 && name[0] == '.' && name.compare(name.size() - 7, 7, ".icloud") == 0;
+			if (waiting)
+				name = name.substr(1, name.size() - 8);
+			if (name.compare(0, m_prefix.size(), m_prefix) != 0)
+				continue; // the other game's
+			name = name.substr(m_prefix.size());
+			static const std::string mark = ".deleted";
+			if (name.size() > mark.size() && name.compare(name.size() - mark.size(), mark.size(), mark) == 0) {
+				m_deleted.insert(name.substr(0, name.size() - mark.size()));
+				continue;
 			}
-			continue;
+			if (waiting) {
+				if (isSave(name)) {
+					if (isReady) isReady(cloudFile(name));
+					result[name] = "";
+				}
+				continue;
+			}
 		}
 		if (!isSave(name))
 			continue;
@@ -108,7 +121,7 @@ std::string CloudSaveSync::freeName(const Listing &a, const Listing &b) const
 int CloudSaveSync::sync(bool final)
 {
 	std::error_code error;
-	fs::create_directories(m_cloud / "Deleted", error);
+	fs::create_directories(m_cloud, error);
 	if (error) {
 		fprintf(stderr, "WARNING: cloud saves: %s\n", error.message().c_str());
 		return 0;
@@ -126,7 +139,7 @@ int CloudSaveSync::sync(bool final)
 	for (const auto &item : m_base) names.insert(item.first);
 
 	auto deletedMark = [&](const std::string &name, const std::string &hash) {
-		return m_cloud / "Deleted" / (name + "." + hash);
+		return cloudFile(name + "." + hash + ".deleted");
 	};
 	int changes = 0;
 	for (const std::string &name : names) {
@@ -136,31 +149,41 @@ int CloudSaveSync::sync(bool final)
 			continue; // still being written or downloaded
 		const std::string base = m_base.count(name) ? m_base[name] : "";
 
+		// Deleted on another device: this exact version goes, here and in the cloud.
+		if (!here.empty() && m_deleted.count(name + "." + here)) {
+			if (base == here) {
+				if (hasCloud && there == here && fs::remove(cloudFile(name), error)) ++changes;
+				if (fs::remove(m_local / name, error)) ++changes;
+				m_base.erase(name);
+				continue;
+			}
+			// Never synced under this name since: the player put it back, so the record is out of date.
+			fs::remove(deletedMark(name, here), error);
+		} else if (!hasLocal && hasCloud && m_deleted.count(name + "." + there)) {
+			if (fs::remove(cloudFile(name), error)) ++changes;
+			m_base.erase(name);
+			continue;
+		}
+
 		if (!hasLocal && !hasCloud) {
 			m_base.erase(name);
 		} else if (here == there) {
 			m_base[name] = here;
 		} else if (hasLocal && !hasCloud) {
-			const fs::path mark = deletedMark(name, here);
-			const fs::path waiting = mark.parent_path() / ("." + mark.filename().string() + ".icloud");
-			if (base == here && (fs::exists(mark, error) || fs::exists(waiting, error))) {
-				if (fs::remove(m_local / name, error)) { m_base.erase(name); ++changes; }
-			} else if (copyWhole(m_local / name, m_cloud / name)) {
-				m_base[name] = here; ++changes;
-			}
+			if (copyWhole(m_local / name, cloudFile(name))) { m_base[name] = here; ++changes; }
 		} else if (hasCloud && !hasLocal) {
 			if (base == there) { // the player deleted it here
 				std::ofstream mark(deletedMark(name, there));
 				mark << "deleted\n";
 				mark.close();
-				if (mark && fs::remove(m_cloud / name, error)) { m_base.erase(name); ++changes; }
-			} else if (copyWhole(m_cloud / name, m_local / name)) {
+				if (mark && fs::remove(cloudFile(name), error)) { m_base.erase(name); ++changes; }
+			} else if (copyWhole(cloudFile(name), m_local / name)) {
 				m_base[name] = there; ++changes;
 			}
 		} else if (base == here) {
-			if (copyWhole(m_cloud / name, m_local / name)) { m_base[name] = there; ++changes; }
+			if (copyWhole(cloudFile(name), m_local / name)) { m_base[name] = there; ++changes; }
 		} else if (base == there) {
-			if (copyWhole(m_local / name, m_cloud / name)) { m_base[name] = here; ++changes; }
+			if (copyWhole(m_local / name, cloudFile(name))) { m_base[name] = here; ++changes; }
 		} else {
 			// Two different saves with one name: this device's save moves to a free number.
 			const std::string moved = freeName(local, cloud);
@@ -168,8 +191,8 @@ int CloudSaveSync::sync(bool final)
 				continue;
 			local[moved] = here;
 			++changes;
-			if (copyWhole(m_local / moved, m_cloud / moved)) m_base[moved] = here;
-			if (copyWhole(m_cloud / name, m_local / name)) m_base[name] = there;
+			if (copyWhole(m_local / moved, cloudFile(moved))) m_base[moved] = here;
+			if (copyWhole(cloudFile(name), m_local / name)) m_base[name] = there;
 		}
 	}
 	writeState();

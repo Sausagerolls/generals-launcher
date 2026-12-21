@@ -16,7 +16,7 @@ It is an unofficial project, based on the source code Electronic Arts released u
 
 For the Mac itself, pick **This Mac** and press **Build and Install**. That needs no tools: it makes self-contained apps in Applications with your game files inside.
 
-**Saved games** can sync between iPhone, iPad and Mac through iCloud. This needs a paid Apple developer account. Create the container `iCloud.<your app ID>` at developer.apple.com under Identifiers and add it to both app IDs first. This has not been tested with real iCloud yet.
+**Saved games** can sync between iPhone, iPad and Mac through iCloud. This needs a paid Apple developer account. Xcode creates the iCloud container `iCloud.<your app ID>`; Apple does not let you delete it later. Use the same app ID for all your devices. With a free account the games are built without syncing. On the Mac, choose Allow when macOS asks whether the game may access the folder; saves do not sync until you do.
 
 | Target | What you need |
 |---|---|

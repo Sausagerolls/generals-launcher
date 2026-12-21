@@ -43,6 +43,7 @@ final class Model: ObservableObject {
         env["GX_WORK"] = workFolder
         env["GX_SOURCE"] = source
         env["GX_TEAM_ID"] = team
+        if target == .ios { env["GX_DEVICE"] = device }
         env["GX_BUNDLE_ID"] = bundlePrefix
         if !bundleGenerals.isEmpty { env["GX_BUNDLE_ID_GENERALS"] = bundleGenerals }
         if !bundleZeroHour.isEmpty { env["GX_BUNDLE_ID_ZEROHOUR"] = bundleZeroHour }
@@ -190,7 +191,8 @@ final class Model: ObservableObject {
                 let reason = log.split(separator: "\n").last { $0.hasPrefix("ERROR:") }.map { " " + $0.dropFirst(7) } ?? ""
                 result = Result(ok: false, text: "\(failed) failed.\(reason)")
             } else {
-                result = Result(ok: true, text: done)
+                let notes = log.split(separator: "\n").filter { $0.hasPrefix("NOTE:") }.map { String($0.dropFirst(6)) }
+                result = Result(ok: true, text: ([done] + notes).joined(separator: "\n"))
             }
             activity = nil
             check()
