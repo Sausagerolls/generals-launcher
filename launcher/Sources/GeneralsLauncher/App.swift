@@ -147,6 +147,7 @@ struct MainView: View {
                             if model.installedApp(game) != nil { Button("Play \(game.label)") { model.play(game) } }
                         }
                     } else {
+                        if model.target == .ios { Button("Save IPA…", action: model.saveIPA).disabled(model.buildBlocker != nil).help("Builds the app and saves it as an .ipa file") }
                         Button("Copy Files Only", action: model.copyOnly).disabled(model.blocker != nil)
                     }
                     Button("Build and Install", action: model.buildAndInstall)

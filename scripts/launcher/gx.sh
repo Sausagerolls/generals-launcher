@@ -8,6 +8,7 @@
 #   gx.sh teams                            list Apple teams that can sign on this Mac: id|name
 #   gx.sh build   mac|ios|android [game]   game: generals, zerohour or both (default)
 #   gx.sh install ios|android <device> [game]
+#   gx.sh export  ios <folder> [game]      save the built apps as .ipa files, without your game files
 #   gx.sh install mac <folder> [game]       make self-contained apps with your game files inside
 #   gx.sh copy    ios|android <device> <game>   copy your own game files to the device
 #
@@ -335,6 +336,23 @@ renewal_add() {
     step "Giving Renewal a copy"; "${tool}" add "$1" || echo "NOTE: The app is installed, but Renewal did not get a copy. Its message is in the log."
 }
 
+# Packs a built app as an .ipa. It is signed for the devices in its profile, and replaces a file with the same name.
+save_ipa() { # app, folder, name
+    local tmp part="$2/.$3.ipa.part"; [[ -d "$2" ]] || die "The folder $2 does not exist"; step "Saving $3.ipa"
+    tmp="$(mktemp -d)" && mkdir "${tmp}/Payload" && ditto --norsrc --noextattr "$1" "${tmp}/Payload/$(basename "$1")" &&
+        ( cd "${tmp}" && ditto -c -k --norsrc --keepParent Payload app.ipa ) && cp "${tmp}/app.ipa" "${part}" && mv -f "${part}" "$2/$3.ipa" ||
+        { rm -rf "${tmp}" "${part}"; die "Could not save $3.ipa. Check that the folder can be written to and has space."; }
+    rm -rf "${tmp}"; step "Saved: $2/$3.ipa"
+}
+export_app() {
+    local g dir name; [[ "$1" == ios ]] || die "Only the iPhone and iPad apps can be saved as an .ipa"
+    for g in $(games_for "${3:-both}"); do
+        [[ $g == generals ]] && { dir="ios-package-generals"; name="Generals"; } || { dir="ios-package"; name="Zero Hour"; }
+        [[ -d "${SOURCE}/build/${dir}/GeneralsXZH.app" ]] || die "Build ${g} for iPhone and iPad first"
+        save_ipa "${SOURCE}/build/${dir}/GeneralsXZH.app" "$2" "${name}"
+    done
+}
+
 install_app() {
     local target="$1" device="$2" g dir
     if [[ "${target}" == mac ]]; then
@@ -405,6 +423,7 @@ case "${1:-}" in
     teams)   teams ;;
     build)   [[ "${2:-}" =~ ^(mac|ios|android)$ ]] || die "usage: gx.sh build mac|ios|android [game]"; build "$2" "${3:-both}" ;;
     install) install_app "${2:?ios or android?}" "${3:?device?}" "${4:-both}" ;;
+    export)  export_app "${2:?ios?}" "${3:?folder?}" "${4:-both}" ;;
     copy)    copy_data "${2:?ios or android?}" "${3:?device?}" "${4:?game?}" ;;
     *) awk 'NR > 1 && !/^#/ {exit} NR > 1 {sub(/^# ?/, ""); print}' "$0"; exit 1 ;;
 esac
