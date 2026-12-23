@@ -33,6 +33,13 @@ struct MainView: View {
                         deviceRow
                         Toggle("Copy my game files to the device", isOn: $model.copyFiles)
                     }
+                    if model.target == .ios {
+                        Toggle(isOn: $model.renewal) {
+                            Text("Keep it from expiring with Renewal")
+                            if Model.hasRenewal { Text("Renewal gets a copy of the app and installs it again before it expires.") } else { Text("Needs [Renewal](https://github.com/Sausagerolls/renewal), a free tool for this Mac. Install it, then open this window again.") }
+                        }
+                        .disabled(!Model.hasRenewal)
+                    }
                     if model.target != .android {
                         Toggle(isOn: $model.syncSaves) {
                             Text("Sync saved games with iCloud")

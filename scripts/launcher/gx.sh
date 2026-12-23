@@ -19,6 +19,7 @@
 #   GX_BUNDLE_ID  prefix for the iOS app ids   (required for ios)
 #   GX_BUNDLE_ID_GENERALS, GX_BUNDLE_ID_ZEROHOUR   full ids, to override the prefix
 #   GX_ICLOUD_CONTAINER  iCloud.<id>: sync saves (iOS needs a paid developer account)
+#   GX_RENEWAL=1  give Renewal a copy after installing, so the app does not expire (iOS)
 #   GX_MAC_APP    launcher app to take the Mac engines from
 #   CNC_GENERALS_PATH, CNC_GENERALS_ZH_PATH        your game folders (for copy and mac)
 set -uo pipefail
@@ -326,6 +327,14 @@ local_data() {
     chmod -R u+rw,go+r "$2"
 }
 
+# Renewal (github.com/Sausagerolls/renewal) keeps a copy of the app and installs it again before it expires.
+renewal_add() {
+    local tool="${HOME}/Library/Application Support/Renewal/renewal.py"
+    [[ "${GX_RENEWAL:-0}" == 1 ]] || return 0
+    [[ -x "${tool}" ]] || { echo "NOTE: Renewal is not installed, so it did not get a copy of this app."; return 0; }
+    step "Giving Renewal a copy"; "${tool}" add "$1" || echo "NOTE: The app is installed, but Renewal did not get a copy. Its message is in the log."
+}
+
 install_app() {
     local target="$1" device="$2" g dir
     if [[ "${target}" == mac ]]; then
@@ -342,6 +351,7 @@ install_app() {
         [[ -d "${SOURCE}/build/${dir}/GeneralsXZH.app" ]] || die "Build ${g} for iPhone and iPad first"
         step "Installing ${g}"
         xcrun devicectl device install app --device "${device}" "${SOURCE}/build/${dir}/GeneralsXZH.app" || die "Install failed"
+        renewal_add "${SOURCE}/build/${dir}/GeneralsXZH.app"
     done
 }
 

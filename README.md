@@ -18,6 +18,10 @@ For the Mac itself, pick **This Mac** and press **Build and Install**. That need
 
 **Saved games** can sync between iPhone, iPad and Mac through iCloud. This needs a paid Apple developer account. Xcode creates the iCloud container `iCloud.<your app ID>`; Apple does not let you delete it later. Use the same app ID for all your devices. With a free account the games are built without syncing. On the Mac, choose Allow when macOS asks whether the game may access the folder; saves do not sync until you do.
 
+**Keep it from expiring.** An app you build yourself stops opening when its signing profile or certificate runs out, after a year with a
+paid Apple developer account. Install [Renewal](https://github.com/Sausagerolls/renewal), a free tool for the Mac, and leave
+**Keep it from expiring with Renewal** on. It gets a copy of the app and installs it again in time.
+
 | Target | What you need |
 |---|---|
 | Mac | Nothing else |
@@ -56,6 +60,11 @@ Work in progress. A platform is listed as working only after it has been built f
 - The original Generals also runs on iPhone and iPad.
 - Touch input and resolution fixes for iPhone and iPad.
 - The launcher, and new names, icons and app identifiers.
+
+## Related projects
+
+- [BFME2 Mobile](https://github.com/Sausagerolls/bfme2-mobile): The Battle for Middle-earth II and The Rise of the Witch-king on phones and tablets
+- [Renewal](https://github.com/Sausagerolls/renewal): keeps the iPhone and iPad apps you built yourself from expiring
 
 ## Credits
 

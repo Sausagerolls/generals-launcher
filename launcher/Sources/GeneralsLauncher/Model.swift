@@ -13,6 +13,7 @@ final class Model: ObservableObject {
     @AppStorage("windowed") var windowed = false
     @AppStorage("copyFiles") var copyFiles = true
     @AppStorage("syncSaves") var syncSaves = true
+    @AppStorage("renewal") var renewal = true
 
     @Published var game = Game.zerohour
     @Published var target = Target.ios
@@ -48,10 +49,14 @@ final class Model: ObservableObject {
         if !bundleGenerals.isEmpty { env["GX_BUNDLE_ID_GENERALS"] = bundleGenerals }
         if !bundleZeroHour.isEmpty { env["GX_BUNDLE_ID_ZEROHOUR"] = bundleZeroHour }
         if syncSaves && !bundlePrefix.isEmpty { env["GX_ICLOUD_CONTAINER"] = "iCloud." + bundlePrefix }
+        env["GX_RENEWAL"] = renewal && target == .ios && Self.hasRenewal ? "1" : "0"
         env["CNC_GENERALS_PATH"] = files.generals?.path
         env["CNC_GENERALS_ZH_PATH"] = files.zeroHour?.path
         return env
     }
+
+    /// Renewal is a separate tool: github.com/Sausagerolls/renewal
+    static var hasRenewal: Bool { FileManager.default.isExecutableFile(atPath: NSHomeDirectory() + "/Library/Application Support/Renewal/renewal.py") }
 
     // MARK: Checks
 
