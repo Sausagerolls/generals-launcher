@@ -33,6 +33,7 @@ final class Model: ObservableObject {
 
     private var process: Process?
     private var cancelled = false
+    private var unshown = "", showing = false      // output that is not in the log yet
     private var checkNumber = 0
 
     var missing: [Requirement] { requirements.filter { !$0.isInstalled } }
@@ -211,6 +212,7 @@ final class Model: ObservableObject {
         guard !isBusy, !steps.isEmpty else { return }
         activity = title
         log = ""
+        unshown = ""
         result = nil
         cancelled = false
         let env = environment
@@ -221,6 +223,7 @@ final class Model: ObservableObject {
                 append("\n— \(name) —\n")
                 if await stream(arguments, env) != 0 { failed = name }
             }
+            showLog()
             if cancelled {
                 result = Result(ok: false, text: "Stopped.")
             } else if let failed {
@@ -236,8 +239,22 @@ final class Model: ObservableObject {
     }
 
     private func append(_ text: String) {
-        log += text
-        if log.count > 400_000 { log = String(log.suffix(300_000)) }
+        unshown += text
+        guard !showing else { return }
+        showing = true
+        Task {
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            showLog()
+        }
+    }
+
+    /// Each change of the log draws the window again, and a build can print thousands of lines a second.
+    private func showLog() {
+        showing = false
+        guard !unshown.isEmpty else { return }
+        let all = log + unshown
+        unshown = ""
+        log = all.utf8.count > 400_000 ? String(all.suffix(300_000)) : all
     }
 
     private func stream(_ arguments: [String], _ env: [String: String]) async -> Int32 {
