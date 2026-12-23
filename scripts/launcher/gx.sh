@@ -336,6 +336,13 @@ renewal_add() {
     step "Giving Renewal a copy"; "${tool}" add "$1" || echo "NOTE: The app is installed, but Renewal did not get a copy. Its message is in the log."
 }
 
+# The game files too, so that Renewal can install both again if this Mac loses them. It does not take a file twice.
+renewal_files() { # reads lines of: source, tab, path in the app's Documents folder
+    local tool="${HOME}/Library/Application Support/Renewal/renewal.py"
+    [[ "${GX_RENEWAL:-0}" == 1 && -x "${tool}" ]] || { cat >/dev/null; return 0; }
+    step "Giving Renewal your game files"; "${tool}" files "$1" --list || echo "NOTE: The game files are on the device, but Renewal did not get a copy. Its message is in the log."
+}
+
 # Packs a built app as an .ipa. It is signed for the devices in its profile, and replaces a file with the same name.
 save_ipa() { # app, folder, name
     local tmp part="$2/.$3.ipa.part"; [[ -d "$2" ]] || die "The folder $2 does not exist"; step "Saving $3.ipa"
@@ -413,6 +420,11 @@ for f in json.load(open(sys.argv[1]))["result"]["files"]: print(f["metadata"].ge
     fi
     [[ "${target}" == android ]] && echo "On the device, choose the folder: Generals Launcher/${game}"
     step "Game files copied"
+    [[ "${target}" == ios ]] || return 0
+    listed() { # folder, path inside the app's folder
+        find "$1"/*.[bB][iI][gG] "$1/Data" -type f ! -name '._*' ! -name .DS_Store 2>/dev/null | while IFS= read -r item; do printf '%s\t%s\n' "${item}" "$2${item#"$1"/}"; done
+    }
+    { listed "${from}" ""; [[ -n "${base}" && -d "${base}" ]] && listed "${base}" ZH_Generals/; true; } | renewal_files "$(bundle_id "${game}")"
 }
 
 main() {
