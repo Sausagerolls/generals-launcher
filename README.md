@@ -25,6 +25,7 @@ Keep it to yourself: it is signed with your own certificate.
 **Keep it from expiring.** An app you build yourself stops opening when its signing profile or certificate runs out, after a year with a
 paid Apple developer account. Install [Renewal](https://github.com/Sausagerolls/renewal), a free tool for the Mac, and leave
 **Keep it from expiring with Renewal** on. It gets a copy of the app and installs it again in time.
+If its library is on a server, it also keeps your game files there, and can install both again.
 
 | Target | What you need |
 |---|---|

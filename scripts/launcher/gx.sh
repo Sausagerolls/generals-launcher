@@ -20,7 +20,7 @@
 #   GX_BUNDLE_ID  prefix for the iOS app ids   (required for ios)
 #   GX_BUNDLE_ID_GENERALS, GX_BUNDLE_ID_ZEROHOUR   full ids, to override the prefix
 #   GX_ICLOUD_CONTAINER  iCloud.<id>: sync saves (iOS needs a paid developer account)
-#   GX_RENEWAL=1  give Renewal a copy after installing, so the app does not expire (iOS)
+#   GX_RENEWAL=0  do not give Renewal a copy after installing; by default it gets one if it is installed   (iOS)
 #   GX_MAC_APP    launcher app to take the Mac engines from
 #   CNC_GENERALS_PATH, CNC_GENERALS_ZH_PATH        your game folders (for copy and mac)
 set -uo pipefail
@@ -331,9 +331,16 @@ local_data() {
 # Renewal (github.com/Sausagerolls/renewal) keeps a copy of the app and installs it again before it expires.
 renewal_add() {
     local tool="${HOME}/Library/Application Support/Renewal/renewal.py"
-    [[ "${GX_RENEWAL:-0}" == 1 ]] || return 0
-    [[ -x "${tool}" ]] || { echo "NOTE: Renewal is not installed, so it did not get a copy of this app."; return 0; }
+    [[ "${GX_RENEWAL:-1}" == 1 ]] || return 0
+    [[ -x "${tool}" ]] || { [[ -z "${GX_RENEWAL:-}" ]] || echo "NOTE: Renewal is not installed, so it did not get a copy of this app."; return 0; }
     step "Giving Renewal a copy"; "${tool}" add "$1" || echo "NOTE: The app is installed, but Renewal did not get a copy. Its message is in the log."
+}
+
+# The game files too, so that Renewal can install both again if this Mac loses them. It does not take a file twice.
+renewal_files() { # reads lines of: source, tab, path in the app's Documents folder
+    local tool="${HOME}/Library/Application Support/Renewal/renewal.py"
+    [[ "${GX_RENEWAL:-1}" == 1 && -x "${tool}" ]] || { cat >/dev/null; return 0; }
+    step "Giving Renewal your game files"; "${tool}" files "$1" --list || echo "NOTE: The game files are on the device, but Renewal did not get a copy. Its message is in the log."
 }
 
 # Packs a built app as an .ipa. It is signed for the devices in its profile, and replaces a file with the same name.
@@ -413,6 +420,11 @@ for f in json.load(open(sys.argv[1]))["result"]["files"]: print(f["metadata"].ge
     fi
     [[ "${target}" == android ]] && echo "On the device, choose the folder: Generals Launcher/${game}"
     step "Game files copied"
+    [[ "${target}" == ios ]] || return 0
+    listed() { # folder, path inside the app's folder
+        find "$1"/*.[bB][iI][gG] "$1/Data" -type f ! -name '._*' ! -name .DS_Store 2>/dev/null | while IFS= read -r item; do printf '%s\t%s\n' "${item}" "$2${item#"$1"/}"; done
+    }
+    { listed "${from}" ""; [[ -n "${base}" && -d "${base}" ]] && listed "${base}" ZH_Generals/; true; } | renewal_files "$(bundle_id "${game}")"
 }
 
 main() {
